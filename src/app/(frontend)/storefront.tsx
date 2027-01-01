@@ -313,19 +313,26 @@ export function ShopHeader({
   )
 }
 
-function CategoryArt({ category }: { category: Category }) {
-  return (
+export function CategoryArt({ category }: { category: Category }) {
+  const [failed, setFailed] = useState<Category>()
+  return failed === category ? (
+    <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-teal">
+      <Icon name={category === 'plants' || category === 'trees' ? 'sprout' : 'basket'} size={28}/>
+    </span>
+  ) : (
     <Image
       src={`/${category}.webp`}
       fill
       sizes="(max-width: 640px) 32vw, 220px"
       alt=""
+      unoptimized
+      onError={() => setFailed(category)}
       className="object-contain object-bottom motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-105"
     />
   )
 }
 
-const tileColors = {
+export const tileColors = {
   vegetables: 'bg-leaf/15',
   fruits: 'bg-harvest/15',
   plants: 'bg-teal/10',

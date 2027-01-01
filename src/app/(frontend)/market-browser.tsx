@@ -6,8 +6,8 @@ import { categories } from '@/lib/local-market'
 import type { Category, MarketItem, MarketLocation, ShoppingLine } from '@/lib/local-market'
 import { allProduce, filterMarket, marketTerm, money } from '@/lib/market-search'
 import type { Basket, MarketQuery } from '@/lib/market-search'
-import { CategoryStamp } from './customer-tools'
 import { Icon, Modal, Photo, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
+import { CategoryArt, tileColors } from './storefront'
 import type { ShopActions } from './storefront'
 
 const suggestions: Record<Category, string[]> = {
@@ -315,25 +315,27 @@ export function MarketBrowser({
           My list ({list.length})
         </button>
       </div>
-      <div
-        className="mt-4 flex items-center justify-between gap-1 border-b border-forest/15 sm:justify-start sm:gap-6"
-        role="group"
-        aria-label="Shop by category"
-      >
-        {[{ value: 'all' as const, label: 'All' }, ...categories].map((cat) => (
-          <button
-            key={cat.value}
-            className={`flex min-h-11 items-center justify-center gap-1 border-b-[3px] px-1 text-[13px] font-bold sm:px-2 sm:text-sm ${query.category === cat.value ? 'border-harvest text-teal' : 'border-transparent hover:text-teal'}`}
-            aria-pressed={query.category === cat.value}
-            onClick={() => change({ category: cat.value })}
-          >
-            <span className="hidden sm:block sm:[&_svg]:size-7">
-              <CategoryStamp category={cat.value} />
-            </span>
-            {cat.label}
+      <section className="mt-5 border-b border-forest/15 pb-5" aria-labelledby="market-categories">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
+          <h2 id="market-categories" className="font-editorial text-2xl font-semibold">Shop by category</h2>
+          <button type="button" aria-pressed={query.category === 'all'} className={`${linkStyle} ${query.category === 'all' ? 'underline underline-offset-4' : ''}`} onClick={() => change({ category: 'all' })}>
+            All categories <Icon name="arrow" size={16}/>
           </button>
-        ))}
-      </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-4" role="group" aria-label="Category filters">
+          {categories.map((cat) => (
+            <button key={cat.value} type="button" aria-pressed={query.category === cat.value}
+              onClick={() => change({ category: cat.value })}
+              className={`group relative isolate flex min-h-24 min-w-0 flex-col items-start justify-between overflow-hidden rounded-2xl border-2 p-3 text-left sm:min-h-28 sm:p-4 ${tileColors[cat.value]} ${query.category === cat.value ? 'border-teal' : 'border-transparent hover:border-teal/40'}`}>
+              <span aria-hidden="true" className="absolute -right-1 -bottom-2 -z-10 h-[82%] w-[54%]"><CategoryArt category={cat.value}/></span>
+              <span className="rounded-md bg-cream/95 px-1 text-sm font-extrabold sm:text-base">{cat.label}</span>
+              <span className="grid size-7 place-items-center rounded-full bg-cream text-teal">
+                <Icon name={query.category === cat.value ? 'check' : 'arrow'} size={15}/>
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
       {filters && (
         <section className="mt-4 flex flex-wrap items-end gap-4 rounded-2xl bg-white p-4 text-sm font-bold motion-safe:animate-reveal sm:p-5">
           <label className="min-w-40 flex-1">
@@ -440,13 +442,9 @@ export function MarketBrowser({
               )}
             </div>
           </div>
-          <Image
-            src={`/${selected?.value || 'vegetables'}.webp`}
-            alt=""
-            width={226}
-            height={178}
-            className="hidden h-44 w-1/3 object-contain sm:block"
-          />
+          <div className="relative hidden h-36 w-1/3 shrink-0 sm:block">
+            <CategoryArt category={selected?.value || 'vegetables'}/>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4">
@@ -457,7 +455,7 @@ export function MarketBrowser({
                 onClick={() => setDetail(item.id)}
                 aria-haspopup="dialog"
               >
-                <div className="mb-3 aspect-[1.15] overflow-hidden rounded-2xl bg-white">
+                <div className="relative mb-3 aspect-[1.15] overflow-hidden rounded-2xl bg-white">
                   {item.image ? (
                     <Photo
                       src={item.image}
@@ -465,8 +463,9 @@ export function MarketBrowser({
                       className="h-full w-full object-cover motion-safe:transition-transform group-hover:scale-105"
                     />
                   ) : (
-                    <span className="grid h-full place-items-center bg-leaf/10 text-teal [&_svg]:size-16">
-                      <CategoryStamp category={item.category} />
+                    <span className={`absolute inset-0 ${tileColors[item.category]}`}>
+                      <span className="absolute inset-x-4 top-3 bottom-8"><CategoryArt category={item.category}/></span>
+                      <span className="absolute inset-x-0 bottom-0 bg-cream p-1.5 text-center text-sm font-semibold">Category illustration</span>
                     </span>
                   )}
                 </div>

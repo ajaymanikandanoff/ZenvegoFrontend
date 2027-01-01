@@ -5,34 +5,12 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { listLimit, readShoppingList } from '@/lib/local-market'
 import type { CustomerAccount, ShoppingLine } from '@/lib/local-market'
+import { mealPlans, weighedLines } from '@/lib/meal-plans'
 import { accountRequest } from './customer-tools'
 import { DishDiscovery } from './dish-discovery'
 import { Icon, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
 
-// Each preset is a calculator for fresh ingredients, not an item for sale.
-const meals = [
-  {
-    name: 'Garden sambar',
-    photo: '/sambar.webp',
-    gramsPerPerson: { Tomato: 60, Drumstick: 50, Brinjal: 50, Carrot: 40, Shallots: 25 },
-    pantry: 'Toor dal, tamarind, sambar powder, mustard seeds and curry leaves.',
-    note: 'Start the drumstick and carrot first. Add the brinjal and tomato later so they keep their shape.',
-  },
-  {
-    name: 'Tomato rice',
-    photo: '/tomato-rice.webp',
-    gramsPerPerson: { Tomato: 150, Onion: 50, Ginger: 5, 'Green chilli': 3, Coriander: 5 },
-    pantry: 'Cooked rice, oil, mustard seeds, turmeric and cashews.',
-    note: 'Cook the tomatoes down to a thick paste before folding in cooled rice. The grains will stay separate.',
-  },
-  {
-    name: 'Kosambari',
-    photo: '/kosambari.webp',
-    gramsPerPerson: { Cucumber: 100, Carrot: 50, Lemon: 15, Coconut: 15, Coriander: 5 },
-    pantry: 'Soaked and drained split moong dal, mustard seeds and salt.',
-    note: 'Dice the cucumber finely. Add salt and lemon right before serving so the salad stays crisp.',
-  },
-] as const
+const meals = mealPlans.slice(0, 3)
 
 export function MealPlanner({
   onAdd,
@@ -47,11 +25,11 @@ export function MealPlanner({
   const [servingsOverride, setServingsOverride] = useState<number | null>(null)
   const servings = servingsOverride ?? initialServings
   const meal = meals[selected]
-  const lines = Object.entries(meal.gramsPerPerson).map(([name, grams]) => ({
-    name,
-    amount: `${servings * grams} g`,
-    done: false,
-  }))
+  const groups = [
+    { label: 'Vegetables & produce', lines: weighedLines(meal.vegetables, servings) },
+    { label: 'Greens & herbs', lines: weighedLines(meal.greens, servings) },
+  ]
+  const [failedPhoto, setFailedPhoto] = useState('')
   return (
     <section
       id="meal-planner"
@@ -60,14 +38,15 @@ export function MealPlanner({
     >
       <div className={`${shell} grid items-center gap-7 py-10 sm:py-16 md:grid-cols-2 lg:gap-[7%]`}>
         <div className="relative aspect-[1.65] overflow-hidden rounded-[24px] bg-teal md:aspect-square md:rounded-[36px] lg:aspect-[1.1]">
-          <Image
+          {meal.photo && failedPhoto !== meal.photo ? <Image
             key={meal.photo}
             src={meal.photo}
             alt={meal.name}
             fill
             sizes="(max-width: 768px) 100vw, 43vw"
             className="object-cover motion-safe:animate-reveal"
-          />
+            onError={() => setFailedPhoto(meal.photo ?? '')}
+          /> : <div className="grid h-full place-content-center justify-items-center gap-2 text-sm"><Icon name="bowl" size={32}/>{meal.name}</div>}
           <div className="absolute right-4 bottom-4 flex items-center gap-1.5 rounded-full bg-cream p-1 font-bold text-forest sm:right-6 sm:bottom-6">
             <button
               aria-label="Previous meal"
@@ -137,15 +116,17 @@ export function MealPlanner({
               </button>
             </div>
           </div>
-          <ul className="my-3 grid gap-y-2 text-sm" aria-live="polite">
-            {lines.map((item) => (
-              <li key={item.name} className="flex items-baseline gap-3">
-                {item.name}
-                <span className="grow border-b border-dotted border-cream/25" />
-                <strong className="tabular-nums">{item.amount}</strong>
-              </li>
-            ))}
-          </ul>
+          <div className="my-3 grid gap-4 sm:grid-cols-2" aria-live="polite">
+            {groups.map((group) => <div key={group.label}>
+              <h4 className="mb-2 text-sm font-bold text-cream">{group.label}</h4>
+              <ul className="grid gap-y-2 text-sm">{group.lines.map((item) => (
+                <li key={item.name} className="flex items-baseline gap-2">
+                  {item.name}<span className="grow border-b border-dotted border-cream/25" />
+                  <strong className="shrink-0 tabular-nums">{item.amount}</strong>
+                </li>
+              ))}</ul>
+            </div>)}
+          </div>
           <details key={meal.name} className="group text-sm">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 font-bold underline underline-offset-4">
               Pantry staples &amp; prep tip
@@ -157,7 +138,7 @@ export function MealPlanner({
           <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
             <button
               className="inline-flex min-h-[52px] items-center gap-3 rounded-full bg-cream px-6 text-sm font-extrabold text-forest hover:bg-white"
-              onClick={() => onAdd(lines)}
+              onClick={() => onAdd(groups.flatMap((group) => group.lines))}
             >
               <Icon name="plus" size={18} />
               Add to my list
@@ -171,7 +152,7 @@ export function MealPlanner({
             </button>
           </div>
         </div>
-        <div className="md:col-span-2"><DishDiscovery add={onAdd}/></div>
+        <div className="md:col-span-2"><DishDiscovery add={onAdd} servings={servings} setServings={setServingsOverride}/></div>
       </div>
     </section>
   )
