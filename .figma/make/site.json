@@ -1,1 +1,10 @@
-{}
+{
+  "description": "A hyperlocal fresh produce marketplace connecting customers, home growers, and delivery partners with easy ordering, selling, and live delivery tracking.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
