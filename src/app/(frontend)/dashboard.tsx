@@ -50,8 +50,9 @@ const secondary = 'flex min-h-11 items-center justify-center gap-2 rounded-xl bo
 const card = 'rounded-2xl border border-forest/12 bg-white'
 
 export function Brand() {
+  const [logoFailed, setLogoFailed] = useState(false)
   return <span className="inline-flex items-center gap-2.5" aria-label="Zenvego">
-    <Image src="/zenvego-logo.webp" alt="" width={44} height={44} className="size-11 rounded-full object-cover"/>
+    {logoFailed ? <span className="grid size-11 place-items-center rounded-full bg-cream text-teal"><Icon name="leaf"/></span> : <Image src="/zenvego-logo.webp" alt="" loading="eager" width={44} height={44} className="size-11 rounded-full object-cover" onError={() => setLogoFailed(true)}/>}
     <span className="text-[27px] leading-none font-extrabold tracking-[-0.065em]">zenvego</span>
   </span>
 }
@@ -278,7 +279,9 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl p-4 sm:p-5"><div><p className="text-xs font-extrabold tracking-widest text-teal">ESTIMATED ARRIVAL</p><p className="mt-1 text-2xl font-extrabold tracking-tight">{eta}</p></div><span className="rounded-full bg-leaf px-3 py-2 text-xs font-extrabold">{status}</span></div>
   </section>
   const customer = role === 0
-  const customerTabs = [...nav[0].map((item, i) => ({ ...item, i, action: () => selectView(i) })), { label: 'Account', icon: 'user' as const, i: 3, action: () => openAccount('profile') }]
+  const customerTabs = nav[0].map((item, i) => ({ ...item, i, action: () => selectView(i) }))
+  customerTabs.splice(2, 0, { label: 'Voice', icon: 'mic', i: -1, action: openVoice })
+  customerTabs.push({ label: 'Account', icon: 'user', i: 3, action: () => openAccount('profile') })
   return <div className={`min-h-svh pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0 ${customer ? 'bg-cream' : ''}`}>
     <header className="relative z-20 border-b border-forest/10 bg-white">
       <div className={`mx-auto flex max-w-[1536px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-8 lg:gap-5 ${customer ? 'lg:px-9' : ''}`}>
@@ -304,10 +307,11 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
       {customer ? <aside className="lg:border-r lg:border-forest/15 lg:bg-white lg:px-5 lg:py-8">
         <p className="mb-3 hidden px-3 text-sm font-bold text-teal lg:block">Shop Zenvego</p>
         <nav aria-label="Customer navigation" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-forest/20 bg-white px-1 pb-[env(safe-area-inset-bottom)] lg:static lg:grid-cols-1 lg:gap-1 lg:border-0 lg:p-0">
-          {customerTabs.map(tab => <button key={tab.label} onClick={tab.action} aria-current={tab.i === view ? 'page' : undefined} aria-haspopup={tab.i === 3 ? 'dialog' : undefined} className={`relative flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-sm font-bold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-md lg:px-3 ${tab.i === 2 ? 'max-lg:col-start-4' : ''} ${tab.i === 3 ? 'max-lg:col-start-5' : ''} ${tab.i === view ? 'bg-teal/9 text-teal' : 'hover:bg-cream'}`}>
+          {customerTabs.map(tab => tab.i === -1 ?
+            <button key={tab.label} onClick={tab.action} aria-label="Voice search" aria-haspopup="dialog" className="flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md text-sm font-bold text-teal lg:hidden"><span className="-mt-4 grid size-12 place-items-center rounded-full bg-teal text-white ring-4 ring-white"><Icon name={tab.icon} size={21}/></span>{tab.label}</button>
+            : <button key={tab.label} onClick={tab.action} aria-current={tab.i === view ? 'page' : undefined} aria-haspopup={tab.i === 3 ? 'dialog' : undefined} className={`relative flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-sm font-bold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-md lg:px-3 ${tab.i === view ? 'bg-teal/9 text-teal' : 'hover:bg-cream'}`}>
             <span className="relative"><Icon name={tab.icon} size={19}/>{tab.i === 2 && count > 0 && <span className="absolute -top-2 left-full rounded-full bg-leaf px-1 text-xs font-extrabold text-forest lg:static lg:ml-2">{count}</span>}</span>{tab.label}
           </button>)}
-          <button onClick={openVoice} aria-label="Voice search" aria-haspopup="dialog" className="col-start-3 row-start-1 flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md text-sm font-bold text-teal lg:hidden"><span className="-mt-4 grid size-12 place-items-center rounded-full bg-teal text-white ring-4 ring-white"><Icon name="mic" size={21}/></span>Voice</button>
         </nav>
       </aside> : <aside className="border-forest/10 lg:col-span-2 lg:border-r lg:p-4 xl:p-5">
         <p className="mb-3 hidden px-3 pt-5 text-xs font-extrabold tracking-[0.16em] text-teal lg:block">YOUR WORKSPACE</p>
