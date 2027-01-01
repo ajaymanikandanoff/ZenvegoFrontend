@@ -282,6 +282,14 @@ export interface User {
   id: string;
   name?: string | null;
   phone?: string | null;
+  shoppingList?:
+    | {
+        name?: string | null;
+        amount?: string | null;
+        done?: boolean | null;
+        id?: string | null;
+      }[]
+    | null;
   roles: ('customer' | 'grower' | 'delivery')[];
   createdBy?:
     | ({
@@ -749,6 +757,14 @@ export interface TagsSelect<T extends boolean = true> {
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
   phone?: T;
+  shoppingList?:
+    | T
+    | {
+        name?: T;
+        amount?: T;
+        done?: T;
+        id?: T;
+      };
   roles?: T;
   createdBy?: T;
   updatedBy?: T;
