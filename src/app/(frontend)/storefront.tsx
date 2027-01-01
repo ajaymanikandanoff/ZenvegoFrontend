@@ -136,7 +136,7 @@ export function ShopHeader({
       current: page === 'market',
       icon: 'storefront',
     },
-    { label: 'Meal planner', onClick: actions.planner, current: false, icon: 'bowl' },
+    { label: 'Weekly basket', onClick: actions.planner, current: false, icon: 'basket' },
     { label: 'My list', onClick: actions.list, current: false, icon: 'list' },
   ] as const
   const tabs: { label: string; icon: IconName; onClick: () => void; current?: boolean }[] = [
@@ -171,7 +171,7 @@ export function ShopHeader({
             {links.map((link) => (
               <button
                 key={link.label}
-                className={`relative min-h-11 whitespace-nowrap hover:text-teal ${link.current ? 'text-teal' : ''} ${link.icon === 'bowl' ? 'max-xl:hidden' : ''}`}
+                className={`relative min-h-11 whitespace-nowrap hover:text-teal ${link.current ? 'text-teal' : ''} ${link.icon === 'basket' ? 'max-xl:hidden' : ''}`}
                 aria-current={link.current ? 'page' : undefined}
                 onClick={link.onClick}
               >
@@ -486,7 +486,7 @@ const steps = [
   {
     title: 'Shop what’s growing',
     description:
-      'Sign in for live listings. Search by voice, compare prices or start a shopping list from the meal planner even if there’s no stock nearby.',
+      'Sign in for live listings. Search by voice, compare prices or plan your weekly basket even if there’s no stock nearby.',
     art: 'vegetables',
   },
   {

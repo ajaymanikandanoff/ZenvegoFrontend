@@ -74,7 +74,7 @@ function EmptyBasket({ actions, tracking = false }: { actions: ShopActions; trac
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed">
         {tracking
           ? 'Place a demo order from your cart to try tracking. No payment or delivery will be booked.'
-          : 'Shop the market or build a list of ingredients for your next meal.'}
+          : 'Shop nearby listings or plan your vegetables for the week.'}
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <button className={solid} onClick={() => actions.market()}>
@@ -83,7 +83,7 @@ function EmptyBasket({ actions, tracking = false }: { actions: ShopActions; trac
         </button>
         {!tracking && (
           <button className={light} onClick={actions.planner}>
-            Plan a meal
+            Build a weekly basket
           </button>
         )}
       </div>

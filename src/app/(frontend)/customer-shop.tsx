@@ -16,7 +16,8 @@ import {
 import { MarketBrowser } from './market-browser'
 import { Icon, Modal, RoleSwitcher, fieldStyle, linkStyle, solid } from './market-ui'
 import type { Order, OrderState, PortalAccess } from './market-ui'
-import { MealPlanner, ShoppingList, useMarketList } from './shopping-list'
+import { WeeklyBasket } from './weekly-basket'
+import { ShoppingList, useMarketList } from './shopping-list'
 import { ShoppingPreferences } from './shopping-preferences'
 import type { Preferences } from './shopping-preferences'
 import { MarketGuide, ShopFooter, ShopHeader, Storefront } from './storefront'
@@ -106,7 +107,7 @@ export function CustomerShop({
   const [basket, setBasket] = useState<Basket>({})
   const [budget, setBudget] = useState('')
   const [voiceDraft, setVoiceDraft] = useState('')
-  const [jumpToPlanner, setJumpToPlanner] = useState(false)
+  const [jumpToBasket, setJumpToBasket] = useState(false)
   const [preferences, setPreferences] = useState<Preferences>({ language: '', household: 4, interests: [] })
   const { voice, listen, cancel, listening } = useVoiceAssistant(preferences.language)
   const voiceScript = detectScript(voiceDraft)
@@ -118,17 +119,17 @@ export function CustomerShop({
   const cartCount = Object.values(basket).reduce((count, entry) => count + entry.qty, 0)
 
   useEffect(() => {
-    if (jumpToPlanner) {
+    if (jumpToBasket) {
       document
-        .getElementById('meal-planner')
+        .getElementById('weekly-basket')
         ?.scrollIntoView({
           behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
             ? 'instant'
             : 'smooth',
         })
-      setJumpToPlanner(false)
+      setJumpToBasket(false)
     }
-  }, [jumpToPlanner])
+  }, [jumpToBasket])
 
   function closePanel() {
     if (panel === 'voice') cancel()
@@ -178,7 +179,7 @@ export function CustomerShop({
     planner: () => {
       closePanel()
       setPage('home')
-      setJumpToPlanner(true)
+      setJumpToBasket(true)
     },
     cart: () => {
       if (cartCount) stock.retry()
@@ -207,7 +208,7 @@ export function CustomerShop({
         {page === 'home' && (
           <>
             <Storefront actions={actions} area={area} />
-            <MealPlanner onAdd={addToList} openList={actions.list} initialServings={preferences.household} />
+            <WeeklyBasket onAdd={addToList} openList={actions.list} household={preferences.household} />
           </>
         )}
         {page === 'market' && (

@@ -18,7 +18,7 @@ export function ShoppingPreferences({ value, save }: { value: Preferences; save:
   return <form className="mt-6 space-y-4 rounded-2xl border border-forest/15 bg-white p-4" onSubmit={(e) => { e.preventDefault(); save(draft); setSaved(true) }}>
     <div>
       <h3 className="font-editorial text-2xl font-semibold">Shopping preferences</h3>
-      <p className="mt-1 text-sm">Used for meal portions, cart ideas and the browser’s voice starting language. Changes last for this visit only.</p>
+      <p className="mt-1 text-sm">Used for weekly basket suggestions, cart ideas and the browser’s voice starting language. Changes last for this visit only.</p>
     </div>
     <label className="block text-sm font-bold">Preferred language
       <select className={`${fieldStyle} mt-1`} value={draft.language} onChange={(e) => { setSaved(false); setDraft({ ...draft, language: e.target.value as Preferences['language'] }) }}>

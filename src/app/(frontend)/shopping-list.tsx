@@ -5,158 +5,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { listLimit, readShoppingList } from '@/lib/local-market'
 import type { CustomerAccount, ShoppingLine } from '@/lib/local-market'
-import { mealPlans, weighedLines } from '@/lib/meal-plans'
 import { accountRequest } from './customer-tools'
-import { DishDiscovery } from './dish-discovery'
-import { Icon, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
-
-const meals = mealPlans.slice(0, 3)
-
-export function MealPlanner({
-  onAdd,
-  openList,
-  initialServings = 4,
-}: {
-  onAdd: (items: ShoppingLine[]) => void
-  openList: () => void
-  initialServings?: number
-}) {
-  const [selected, setSelected] = useState(0)
-  const [servingsOverride, setServingsOverride] = useState<number | null>(null)
-  const servings = servingsOverride ?? initialServings
-  const meal = meals[selected]
-  const groups = [
-    { label: 'Vegetables & produce', lines: weighedLines(meal.vegetables, servings) },
-    { label: 'Greens & herbs', lines: weighedLines(meal.greens, servings) },
-  ]
-  const [failedPhoto, setFailedPhoto] = useState('')
-  return (
-    <section
-      id="meal-planner"
-      aria-labelledby="planner-heading"
-      className="scroll-mt-20 bg-forest text-cream"
-    >
-      <div className={`${shell} grid items-center gap-7 py-10 sm:py-16 md:grid-cols-2 lg:gap-[7%]`}>
-        <div className="relative aspect-[1.65] overflow-hidden rounded-[24px] bg-teal md:aspect-square md:rounded-[36px] lg:aspect-[1.1]">
-          {meal.photo && failedPhoto !== meal.photo ? <Image
-            key={meal.photo}
-            src={meal.photo}
-            alt={meal.name}
-            fill
-            sizes="(max-width: 768px) 100vw, 43vw"
-            className="object-cover motion-safe:animate-reveal"
-            onError={() => setFailedPhoto(meal.photo ?? '')}
-          /> : <div className="grid h-full place-content-center justify-items-center gap-2 text-sm"><Icon name="bowl" size={32}/>{meal.name}</div>}
-          <div className="absolute right-4 bottom-4 flex items-center gap-1.5 rounded-full bg-cream p-1 font-bold text-forest sm:right-6 sm:bottom-6">
-            <button
-              aria-label="Previous meal"
-              className="grid size-11 place-items-center rounded-full hover:bg-teal/10"
-              onClick={() => setSelected((selected + meals.length - 1) % meals.length)}
-            >
-              <Icon name="arrow" className="rotate-180" />
-            </button>
-            <span className="text-xs tabular-nums">
-              {selected + 1} / {meals.length}
-            </span>
-            <button
-              aria-label="Next meal"
-              className="grid size-11 place-items-center rounded-full hover:bg-teal/10"
-              onClick={() => setSelected((selected + 1) % meals.length)}
-            >
-              <Icon name="arrow" />
-            </button>
-          </div>
-        </div>
-        <div>
-          <div className="flex items-center gap-2 text-xs font-extrabold tracking-[.15em] uppercase">
-            <Icon name="bowl" size={22} className="text-leaf" />
-            Meal planner
-          </div>
-          <h2
-            id="planner-heading"
-            className="mt-3 font-editorial text-[clamp(36px,4vw,62px)] leading-none font-semibold tracking-[-.055em]"
-          >
-            What’s cooking?
-          </h2>
-          <div
-            className="mt-4 flex flex-wrap gap-x-4 border-b border-cream/25 text-sm font-bold sm:gap-x-6"
-            role="group"
-            aria-label="Choose a meal"
-          >
-            {meals.map((option, index) => (
-              <button
-                key={option.name}
-                aria-pressed={selected === index}
-                onClick={() => setSelected(index)}
-                className={`min-h-12 border-b-2 text-left max-sm:text-[13px] ${index === selected ? 'border-harvest' : 'border-transparent text-cream/70 hover:text-white'}`}
-              >
-                {option.name}
-              </button>
-            ))}
-          </div>
-          <div className="mt-4 flex items-center justify-between gap-4">
-            <h3 className="font-bold">Fresh ingredients</h3>
-            <div className="flex items-center gap-1.5 rounded-full border border-cream/30">
-              <button
-                aria-label="Fewer servings"
-                className="grid size-11 place-items-center disabled:opacity-40"
-                disabled={servings <= 1}
-                onClick={() => setServingsOverride(servings - 1)}
-              >
-                <Icon name="minus" size={17} />
-              </button>
-              <span className="text-sm font-bold tabular-nums">Serves {servings}</span>
-              <button
-                aria-label="More servings"
-                className="grid size-11 place-items-center disabled:opacity-40"
-                disabled={servings >= 12}
-                onClick={() => setServingsOverride(servings + 1)}
-              >
-                <Icon name="plus" size={17} />
-              </button>
-            </div>
-          </div>
-          <div className="my-3 grid gap-4 sm:grid-cols-2" aria-live="polite">
-            {groups.map((group) => <div key={group.label}>
-              <h4 className="mb-2 text-sm font-bold text-cream">{group.label}</h4>
-              <ul className="grid gap-y-2 text-sm">{group.lines.map((item) => (
-                <li key={item.name} className="flex items-baseline gap-2">
-                  {item.name}<span className="grow border-b border-dotted border-cream/25" />
-                  <strong className="shrink-0 tabular-nums">{item.amount}</strong>
-                </li>
-              ))}</ul>
-            </div>)}
-          </div>
-          <details key={meal.name} className="group text-sm">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 font-bold underline underline-offset-4">
-              Pantry staples &amp; prep tip
-              <Icon name="chevron" size={15} className="group-open:rotate-180" />
-            </summary>
-            <p className="leading-relaxed">{meal.pantry}</p>
-            <p className="mt-2 leading-relaxed text-cream/80">{meal.note}</p>
-          </details>
-          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <button
-              className="inline-flex min-h-[52px] items-center gap-3 rounded-full bg-cream px-6 text-sm font-extrabold text-forest hover:bg-white"
-              onClick={() => onAdd(groups.flatMap((group) => group.lines))}
-            >
-              <Icon name="plus" size={18} />
-              Add to my list
-            </button>
-            <button
-              onClick={openList}
-              className="inline-flex min-h-11 items-center gap-2 text-sm font-bold hover:underline"
-            >
-              View list
-              <Icon name="arrow" size={17} />
-            </button>
-          </div>
-        </div>
-        <div className="md:col-span-2"><DishDiscovery add={onAdd} servings={servings} setServings={setServingsOverride}/></div>
-      </div>
-    </section>
-  )
-}
+import { Icon, fieldStyle, light, linkStyle, solid } from './market-ui'
 
 function combine(previous: ShoppingLine[], additions: ShoppingLine[]) {
   const entries = [...previous]
@@ -320,8 +170,8 @@ export function ShoppingList({
           </button>
         ) : (
           <button className={linkStyle} onClick={plan}>
-            <Icon name="bowl" size={18} />
-            Plan a meal
+            <Icon name="basket" size={18} />
+            Weekly basket
           </button>
         )}
       </div>
@@ -336,7 +186,7 @@ export function ShoppingList({
           />
           <p className="mt-4 font-extrabold">What do you need?</p>
           <button className={linkStyle} onClick={plan}>
-            Start from a meal
+            Build a weekly basket
             <Icon name="arrow" size={16} />
           </button>
         </div>
