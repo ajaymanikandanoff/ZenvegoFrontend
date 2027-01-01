@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { approximate, categories, listingUnits } from '@/lib/local-market'
 import type { Category, CustomerAccount, MarketItem, MarketLocation, Point } from '@/lib/local-market'
-import { AddressPicker, CategoryStamp, CustomerSettings, useDeviceLocation, useVoiceAssistant, voiceLanguages, voiceQuery } from './customer-tools'
+import { AddressPicker, CustomerSettings, useDeviceLocation, useVoiceAssistant, voiceLanguages, voiceQuery } from './customer-tools'
 
 const glyphs = {
   leaf: <><path d="M20 4c-9-1-15 3-15 9a5 5 0 0 0 5 5c6 0 10-5 10-14Z"/><path d="M3 21c3-5 6-8 12-12"/></>,
@@ -62,7 +62,7 @@ function Photo({ src, alt = '', className = '' }: { src: string; alt?: string; c
 }
 
 const nav: { label: string; icon: IconName }[][] = [
-  [{ label: 'Marketplace', icon: 'home' }, { label: 'Live Tracking', icon: 'pin' }, { label: 'My Cart', icon: 'basket' }],
+  [{ label: 'Market', icon: 'home' }, { label: 'Tracking', icon: 'box' }, { label: 'Cart', icon: 'basket' }],
   [{ label: 'Overview', icon: 'home' }, { label: 'My Items', icon: 'box' }, { label: 'Orders', icon: 'chart' }],
   [{ label: 'Current Delivery', icon: 'scooter' }, { label: 'Route Map', icon: 'pin' }, { label: 'History', icon: 'clock' }],
 ]
@@ -94,6 +94,27 @@ function RouteMap({ moving }: { moving: boolean }) {
 
 function SectionHeading({ kicker, title, children }: { kicker: string; title: string; children?: ReactNode }) {
   return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1.5 text-xs font-extrabold tracking-[0.15em] text-teal">{kicker}</p><h1 className="text-[29px] leading-tight font-extrabold tracking-[-0.05em] sm:text-[38px]">{title}</h1></div>{children}</div>
+}
+
+const marketButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-teal px-4 text-sm font-bold text-white hover:bg-forest focus-visible:outline-teal disabled:bg-forest/65'
+const marketLink = 'inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal underline-offset-4 hover:underline'
+
+function MarketStall() {
+  return <svg aria-hidden="true" viewBox="0 0 240 128" className="h-28 w-52 max-w-full text-teal" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M24 113h192M60 112V56m120 56V56M70 23h100l19 25H51l19-25Z"/>
+    <path d="M51 48v5a12 12 0 0 0 23 0 12 12 0 0 0 23 0 12 12 0 0 0 23 0 12 12 0 0 0 23 0 12 12 0 0 0 23 0 12 12 0 0 0 23 0v-5M74 48l12-25m11 25 7-25m16 25V23m23 25-7-25m30 25-12-25"/>
+    <path d="M60 90h120m-120 8h120M77 90l4-12h30l4 12m18 0 4-12h23l4 12M91 77c-4-8 0-12 6-13 1 6 0 10-6 13Zm10 0c1-7 5-9 10-8m35 9c-6-4-5-9 0-12 4 4 5 8 0 12Zm6 0c0-5 3-8 8-8"/>
+    <path d="M35 95c-9-7-9-13-7-19 7 3 10 10 7 19Zm1-1c4-9 8-11 14-10-1 7-7 10-14 10Zm-1 1v17m169-33v33m-6-27 6-6 6 6"/>
+  </svg>
+}
+
+function MarketNotice({ title, description, children, illustration = false }: { title: string; description: string; children?: ReactNode; illustration?: boolean }) {
+  return <div className="flex flex-col items-center border border-forest/15 bg-white px-4 py-9 text-center sm:px-8 sm:py-11">
+    {illustration && <MarketStall/>}
+    <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
+    <p className="mt-2 max-w-[43ch] text-sm leading-relaxed">{description}</p>
+    {children && <div className="mt-4">{children}</div>}
+  </div>
 }
 
 function ProduceForm({ onAdd, listen, onClose }: { onAdd: (produce: MarketItem) => void; listen: (next: (text: string) => void) => void; onClose: () => void }) {
@@ -228,11 +249,14 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
   const total = cartItems.reduce((sum, entry) => sum + entry.item.price * entry.qty, 0)
   const results = items.filter(item => (category === 'all' || item.category === category)
     && `${item.name} ${item.grower} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const filtered = Boolean(search.trim() || category !== 'all')
   const canPickup = online && ['New order', 'Accepted', 'Delayed'].includes(status)
   const eta = status === 'Delivered' ? 'Delivered' : status === 'Rejected' ? 'Order declined' : moving ? '12 min' : status === 'Delayed' ? '35 min' : '24 min'
   function selectView(next: number) { setView(next); setProfile(false); cancel(); window.scrollTo(0, 0) }
   function openAccount(tab: typeof accountTab) { setProfile(false); setAccountTab(tab); setModal('account') }
   function useLocation(next: MarketLocation) { setItems([]); setMarketLoading(true); setLocation(next); setModal(null); selectView(0) }
+  function openVoice() { setVoiceDraft(''); setModal('voice') }
+  function clearFilters() { setSearch(''); setCategory('all'); setHeard('') }
   function closeVoice() { cancel(); setModal(null) }
   function applyVoice() {
     if (!voiceDraft.trim()) return
@@ -253,17 +277,15 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
     <RouteMap moving={moving}/>
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl p-4 sm:p-5"><div><p className="text-xs font-extrabold tracking-widest text-teal">ESTIMATED ARRIVAL</p><p className="mt-1 text-2xl font-extrabold tracking-tight">{eta}</p></div><span className="rounded-full bg-leaf px-3 py-2 text-xs font-extrabold">{status}</span></div>
   </section>
-  return <div className="min-h-svh pb-24 lg:pb-0">
+  const customer = role === 0
+  const customerTabs = [...nav[0].map((item, i) => ({ ...item, i, action: () => selectView(i) })), { label: 'Account', icon: 'user' as const, i: 3, action: () => openAccount('profile') }]
+  return <div className={`min-h-svh pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0 ${customer ? 'bg-cream' : ''}`}>
     <header className="relative z-20 border-b border-forest/10 bg-white">
-      <div className="mx-auto flex max-w-[1536px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-8 lg:gap-5">
+      <div className={`mx-auto flex max-w-[1536px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-8 lg:gap-5 ${customer ? 'lg:px-9' : ''}`}>
         <button aria-label="Zenvego dashboard" onClick={() => selectView(0)} className="flex min-h-11 items-center"><Brand/></button>
-        {role === 0 && <button onClick={() => setModal('location')} aria-label={location ? `Change shopping location: ${location.label}` : 'Set shopping location'} className="flex min-h-11 min-w-0 items-center gap-1.5 text-left text-sm font-bold text-teal"><Icon name="pin" size={19}/><span className="max-w-[91px] truncate sm:max-w-[145px]">{location?.label ?? 'Set location'}</span><Icon name="chevron" size={14} className="hidden sm:block"/></button>}
-        {role === 0 && <div className="order-last flex min-h-11 w-full items-center gap-2 rounded-xl border border-forest/15 bg-cream px-3 lg:order-none lg:mx-auto lg:w-auto lg:max-w-md lg:flex-1">
-          <Icon name="search" size={18}/><input value={search} onChange={e => { setSearch(e.target.value); setHeard(''); if (view !== 0) selectView(0) }} placeholder="Search produce, plants and trees" aria-label="Search the local market" className="min-w-0 flex-1 text-base placeholder:text-forest/75"/>
-          <button onClick={() => { setVoiceDraft(''); setModal('voice') }} aria-label="Voice search" className="my-0.5 grid size-11 place-items-center rounded-full bg-leaf text-forest"><Icon name="mic" size={19}/></button>
-        </div>}
-        <div className="relative ml-auto flex items-center gap-1 sm:gap-2">
-          {role === 0 && <button onClick={() => selectView(2)} aria-label={`Cart, ${count} items`} className="relative grid size-11 place-items-center rounded-xl bg-cream text-teal"><Icon name="basket"/>{count > 0 && <span className="absolute -top-1 right-0 rounded-full bg-leaf px-1.5 text-xs font-extrabold text-forest">{count}</span>}</button>}
+        {customer && <button onClick={() => setModal('location')} aria-label={location ? `Change shopping location: ${location.label}` : 'Set shopping location'} className="ml-auto flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-1.5 text-left text-sm font-bold text-teal hover:bg-cream sm:ml-4 sm:justify-start"><Icon name="pin" size={19}/><span className="hidden max-w-[145px] truncate min-[360px]:block">{location?.label ?? 'Set location'}</span><Icon name="chevron" size={14} className="hidden sm:block"/></button>}
+        <div className={`relative ml-auto flex items-center gap-1 sm:gap-2 ${customer ? 'max-sm:ml-0' : ''}`}>
+          {customer && <button onClick={() => selectView(2)} aria-label={`Cart, ${count} items`} className="relative hidden size-11 place-items-center rounded-md bg-cream text-teal lg:grid"><Icon name="basket"/>{count > 0 && <span className="absolute -top-1 right-0 rounded-full bg-leaf px-1.5 text-xs font-extrabold text-forest">{count}</span>}</button>}
           {role === 2 && <button role="switch" aria-checked={online} onClick={() => setOnline(!online)} className="flex min-h-11 items-center gap-2 rounded-full bg-cream px-2.5 text-sm font-bold sm:px-4"><span className={`relative h-5 w-9 rounded-full ${online ? 'bg-leaf' : 'bg-forest/35'}`}><span className={`absolute top-0.5 size-4 rounded-full bg-forest transition-[left] ${online ? 'left-[18px]' : 'left-0.5'}`}/></span>{online ? 'Online' : 'Offline'}</button>}
           <button ref={profileButton} onClick={() => setProfile(!profile)} onKeyDown={e => { if (e.key === 'Escape') setProfile(false) }} aria-expanded={profile} aria-controls="profile-options" aria-label="Profile and settings" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-1.5 text-teal hover:bg-teal/5 lg:px-2"><span className="grid size-8 place-items-center rounded-full bg-teal/10"><Icon name="user" size={17}/></span><span className="hidden max-w-32 truncate text-sm font-bold sm:block">{role === 0 && account?.name ? account.name : roles[role].name}</span><Icon name="chevron" size={15} className="hidden sm:block"/></button>
           {profile && <div id="profile-options" onKeyDown={e => { if (e.key === 'Escape') { setProfile(false); profileButton.current?.focus() } }} className={`${card} absolute top-full right-0 z-30 mt-2 w-60 p-2 shadow-xl`}>
@@ -278,59 +300,79 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
         </div>
       </div>
     </header>
-    <div className="mx-auto grid max-w-[1536px] lg:grid-cols-12">
-      <aside className="border-forest/10 lg:col-span-2 lg:border-r lg:p-4 xl:p-5">
+    <div className={`mx-auto grid max-w-[1536px] ${customer ? 'lg:min-h-[calc(100svh-69px)] lg:grid-cols-[208px_minmax(0,1fr)] xl:grid-cols-[234px_minmax(0,1fr)]' : 'lg:grid-cols-12'}`}>
+      {customer ? <aside className="lg:border-r lg:border-forest/15 lg:bg-white lg:px-5 lg:py-8">
+        <p className="mb-3 hidden px-3 text-sm font-bold text-teal lg:block">Shop Zenvego</p>
+        <nav aria-label="Customer navigation" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-forest/20 bg-white px-1 pb-[env(safe-area-inset-bottom)] lg:static lg:grid-cols-1 lg:gap-1 lg:border-0 lg:p-0">
+          {customerTabs.map(tab => <button key={tab.label} onClick={tab.action} aria-current={tab.i === view ? 'page' : undefined} aria-haspopup={tab.i === 3 ? 'dialog' : undefined} className={`relative flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-sm font-bold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-md lg:px-3 ${tab.i === 2 ? 'max-lg:col-start-4' : ''} ${tab.i === 3 ? 'max-lg:col-start-5' : ''} ${tab.i === view ? 'bg-teal/9 text-teal' : 'hover:bg-cream'}`}>
+            <span className="relative"><Icon name={tab.icon} size={19}/>{tab.i === 2 && count > 0 && <span className="absolute -top-2 left-full rounded-full bg-leaf px-1 text-xs font-extrabold text-forest lg:static lg:ml-2">{count}</span>}</span>{tab.label}
+          </button>)}
+          <button onClick={openVoice} aria-label="Voice search" aria-haspopup="dialog" className="col-start-3 row-start-1 flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md text-sm font-bold text-teal lg:hidden"><span className="-mt-4 grid size-12 place-items-center rounded-full bg-teal text-white ring-4 ring-white"><Icon name="mic" size={21}/></span>Voice</button>
+        </nav>
+      </aside> : <aside className="border-forest/10 lg:col-span-2 lg:border-r lg:p-4 xl:p-5">
         <p className="mb-3 hidden px-3 pt-5 text-xs font-extrabold tracking-[0.16em] text-teal lg:block">YOUR WORKSPACE</p>
         <nav aria-label={`${roles[role].name} navigation`} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 gap-1 border-t border-forest/15 bg-white px-2 pt-1 pb-[max(env(safe-area-inset-bottom),0.25rem)] lg:static lg:grid-cols-1 lg:border-0 lg:bg-transparent lg:p-0">
           {nav[role].map((item, i) => <button key={item.label} onClick={() => selectView(i)} aria-current={view === i ? 'page' : undefined} className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-sm leading-tight font-bold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-left ${view === i ? 'bg-teal text-white' : 'hover:bg-teal/7'}`}><Icon name={item.icon} size={18}/>{item.label}</button>)}
           <button onClick={() => { setProfile(!profile); profileButton.current?.focus(); window.scrollTo(0, 0) }} aria-expanded={profile} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-sm font-bold hover:bg-teal/7 lg:hidden"><Icon name="user" size={18}/>Profile</button>
         </nav>
         <p className="mt-6 hidden px-3 text-sm text-forest/85 lg:block">Zenvego<br/>Neighbourhood market</p>
-      </aside>
-      <main className="min-w-0 p-4 sm:p-8 lg:col-span-10">
+      </aside>}
+      <main className={`min-w-0 p-4 sm:p-8 ${customer ? 'lg:px-9 lg:py-9 xl:px-12' : 'lg:col-span-10'}`}>
         <p role="status" className={voice && !modal ? 'mb-4 rounded-xl border border-teal/20 bg-white p-3 text-sm' : 'sr-only'}>{!modal ? voice : ''}</p>
         {role === 0 && view === 0 && <>
-          <section className="mb-6 grid overflow-hidden rounded-xl border border-forest/15 bg-white sm:grid-cols-[1.4fr_1fr]">
-            <div className="p-5 sm:p-7 lg:p-9">
-              <p className="mb-3 flex items-center gap-2 text-sm font-extrabold tracking-[0.09em] text-teal uppercase"><span className="h-px w-6 bg-foliage"/> Zenvego market</p>
-              <h1 className="font-editorial text-[clamp(38px,5vw,72px)] leading-[.97] tracking-[-0.045em]">Shop your<br className="hidden sm:block"/> neighbourhood.</h1>
-              <p className="mt-3 max-w-[38ch] text-sm leading-relaxed sm:text-base">{location ? `Browsing around ${location.label}. Change location anytime.` : 'Find vegetables, fruit, plants and trees grown close to home.'}</p>
-              {!location && <button onClick={() => setModal('location')} className={`${primary} mt-4 rounded-md`}><Icon name="navigate" size={17}/> Set your location</button>}
-            </div>
-            <div className="relative hidden min-h-32 bg-forest sm:block"><Photo src="/market-photo.webp" className="absolute inset-0 h-full w-full object-cover object-[center_62%]"/></div>
-          </section>
-          <div role="group" className="mb-5 flex flex-wrap gap-1.5 sm:gap-2" aria-label="Shop by category">
-            {categories.map(item => <button onClick={() => setCategory(category === item.value ? 'all' : item.value)} key={item.value} aria-pressed={category === item.value} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border px-1.5 text-sm font-bold [&_svg]:size-4 sm:gap-1.5 sm:px-3 sm:[&_svg]:size-5 ${category === item.value ? 'border-teal bg-teal text-white' : 'border-forest/20 bg-white text-teal hover:border-teal'}`}>
-              <CategoryStamp category={item.value}/>{item.label}
-            </button>)}
+          <div className="mb-5 sm:mb-7">
+            <h1 className="font-editorial text-[clamp(34px,5vw,54px)] leading-tight tracking-[-0.045em]">Neighbourhood market</h1>
+            <p className="mt-1 text-sm leading-relaxed sm:text-base">Shop produce and plants listed by growers near you.</p>
           </div>
-          <SectionHeading kicker={location?.point ? 'WITHIN ABOUT 10 KM' : location?.postcode ? `PICKUP PIN · ${location.postcode}` : 'THE LOCAL MARKET'} title={search ? 'Search results' : categories.find(item => item.value === category)?.label ?? 'Available near you'}>
-            {(search || category !== 'all') && <button onClick={() => { setSearch(''); setCategory('all'); setHeard('') }} className={secondary}>Clear filters</button>}
-          </SectionHeading>
-          {heard && <p className="mb-3 text-sm" role="status">Voice search: “{heard}”</p>}
-          {!location ? <div className={`${card} border-dashed p-5 text-sm sm:p-6`}><strong className="block text-base">Start with your location</strong><p className="mt-1">Use your device location, a saved address or a six-digit PIN code to see real listings.</p></div>
-            : marketLoading ? <p className={`${card} p-4 text-sm`} role="status">Looking for nearby listings…</p>
-            : marketError ? <div className={`${card} p-4 text-sm`}><p role="alert">{marketError}</p><button className={`${secondary} mt-2`} onClick={() => setRefresh(value => value + 1)}>Try again</button></div>
-            : results.length === 0 ? <div className={`${card} p-5 text-sm`} role="status"><strong className="block text-base">{items.length ? 'No results for these filters' : 'No listings in this area yet'}</strong><p className="mt-1">{items.length ? 'Try a different search or category.' : 'Try another address or check back when growers nearby have listed something.'}</p></div> : null}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
-            {location && !marketLoading && !marketError && results.map(item => <article key={item.id} className={`${card} min-w-0 overflow-hidden`}>
-              {item.image ? <Photo src={item.image} alt={item.name} className="aspect-[1.24] w-full object-cover"/> : <div className="grid aspect-[1.24] place-items-center bg-teal/10 text-teal"><Icon name="leaf" size={34}/></div>}
-              <div className="p-3 sm:p-4"><span className="flex items-center gap-1 text-xs font-extrabold text-teal"><Icon name="pin" size={14}/>{item.distance === null ? 'In your PIN code' : item.distance < 1 ? 'Within 1 km' : `About ${Math.round(item.distance)} km away`}</span><h2 className="mt-2 text-sm leading-tight font-extrabold sm:text-base">{item.name}</h2><p className="mt-1 text-sm leading-tight text-forest/85">{item.grower}</p>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm"><strong className="text-base">₹{item.price}</strong> / {item.unit}</p><button onClick={() => quantity(item, 1)} disabled={(basket[item.id]?.qty ?? 0) >= item.stock} aria-label={`Add ${item.name} to cart`} className={`${primary} px-2.5`}><Icon name="plus" size={14}/>{basket[item.id]?.qty ? `Add (${basket[item.id].qty})` : 'Add'}</button></div>
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_228px] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_260px]">
+            <section aria-label="Shopping area" className="flex flex-wrap items-center gap-3 border border-forest/15 bg-white p-4 lg:col-start-2 lg:row-start-1 lg:block lg:border-t-4 lg:border-t-teal lg:p-5">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5"><Icon name="pin" size={21} className="mt-0.5 text-teal"/><div className="min-w-0"><h2 className="text-sm font-extrabold">Shopping area</h2><p className="mt-1 text-sm break-words">{location?.label ?? 'No location selected'}</p></div></div>
+              <button onClick={() => setModal('location')} className={`${marketLink} shrink-0 lg:mt-2`}>{location ? 'Change area' : 'Choose area'}<Icon name="arrow" size={16}/></button>
+              <p className="hidden border-t border-forest/15 pt-3 text-sm leading-relaxed lg:block">{location?.point ? 'Showing growers within about 10 km of this location.' : location?.postcode ? `Showing listings with pickup PIN ${location.postcode}.` : 'Use a PIN code, a saved address or your current location.'}</p>
+            </section>
+            <section aria-label="Market listings" className="min-w-0 lg:col-start-1 lg:row-start-1">
+              <div className="flex min-h-12 items-center gap-2.5 rounded-md border border-forest/30 bg-white px-3">
+                <Icon name="search" size={19} className="text-teal"/><input value={search} onChange={e => { setSearch(e.target.value); setHeard('') }} placeholder="Search produce or growers" aria-label="Search the local market" className="min-h-11 min-w-0 flex-1 text-base placeholder:text-forest/75"/>
+                <button onClick={openVoice} aria-label="Voice search" aria-haspopup="dialog" className="hidden size-11 shrink-0 place-items-center rounded-md text-teal hover:bg-cream lg:grid"><Icon name="mic" size={19}/></button>
               </div>
-            </article>)}
+              <div role="group" className="mt-3 flex flex-wrap gap-x-2 sm:gap-x-4" aria-label="Shop by category">
+                {[{ value: 'all' as const, label: 'All' }, ...categories].map(item => <button onClick={() => setCategory(item.value)} key={item.value} aria-pressed={category === item.value} className={`min-h-11 min-w-11 border-b-2 px-1 text-sm font-bold sm:px-2 ${category === item.value ? 'border-teal text-teal' : 'border-transparent hover:border-forest/30'}`}>{item.label}</button>)}
+              </div>
+              <div className="mt-4 flex min-h-11 flex-wrap items-center justify-between gap-x-3 border-t border-forest/15 pt-2">
+                <p className="text-sm font-bold" role="status">{!location ? 'Nearby listings' : marketLoading ? 'Finding nearby listings…' : marketError ? 'Listings unavailable' : `${results.length} ${results.length === 1 ? 'listing' : 'listings'}${filtered ? ' found' : ' nearby'}`}</p>
+                {filtered && <button onClick={clearFilters} className={marketLink}>Clear filters</button>}
+              </div>
+              {heard && <p className="mb-2 text-sm wrap-anywhere">Voice search: “{heard}”</p>}
+              {!location ? <MarketNotice title="Find growers near you" description="Choose a shopping area to see what’s available locally." illustration/>
+                : marketError ? <MarketNotice title="Couldn’t load listings" description={marketError}><button className={marketButton} onClick={() => setRefresh(value => value + 1)}>Try again</button></MarketNotice>
+                : !marketLoading && results.length === 0 ? <MarketNotice title={items.length ? 'No matching listings' : 'No listings in this area yet'} description={items.length ? 'Try a different search or category.' : 'Try a nearby area or check back when growers have added listings.'} illustration><button className={marketLink} onClick={items.length ? clearFilters : () => setModal('location')}>{items.length ? 'Reset search' : 'Change shopping area'}<Icon name="arrow" size={16}/></button></MarketNotice> : null}
+              {location && !marketLoading && !marketError && results.length > 0 && <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
+                {results.map(item => <article key={item.id} className="flex min-w-0 flex-col overflow-hidden border border-forest/15 bg-white">
+                  {item.image ? <Photo src={item.image} alt={item.name} className="aspect-[1.35] w-full object-cover"/> : <div className="grid aspect-[1.35] place-items-center bg-teal/10 text-teal"><Icon name="leaf" size={34}/></div>}
+                  <div className="flex flex-1 flex-col p-3 sm:p-4">
+                    <h2 className="text-base font-extrabold wrap-anywhere">{item.name}</h2><p className="mt-1 text-sm wrap-anywhere">{item.grower}</p>
+                    <p className="mt-1 flex items-center gap-1 text-sm text-teal"><Icon name="pin" size={14}/>{item.distance === null ? 'In your PIN code' : item.distance < 1 ? 'Within 1 km' : `About ${Math.round(item.distance)} km away`}</p>
+                    <div className="mt-auto pt-3"><div className="flex flex-wrap items-center justify-between gap-2 border-t border-forest/15 pt-3"><p className="text-sm"><strong className="text-base">₹{item.price}</strong> / {item.unit}</p><button onClick={() => quantity(item, 1)} disabled={(basket[item.id]?.qty ?? 0) >= item.stock} aria-label={`Add ${item.name} to cart`} className={`${marketButton} px-2.5`}><Icon name="plus" size={14}/>{basket[item.id]?.qty ? `Add (${basket[item.id].qty})` : 'Add'}</button></div></div>
+                  </div>
+                </article>)}
+              </div>}
+            </section>
           </div>
         </>}
         {role === 0 && view === 1 && <>
-          <SectionHeading kicker="FROM GARDEN TO DOOR" title="Live order tracking"/>
-          <div className="grid gap-4 lg:grid-cols-12"><div className="lg:col-span-8">{mapPanel}</div><aside className={`${card} p-5 lg:col-span-4`}><p className="text-sm font-bold text-teal">DEMO ORDER #{order.id}</p><h2 className="mt-2 text-xl font-extrabold">{status === 'Delivered' ? 'Your delivery is complete' : status === 'Rejected' ? 'Your order was declined' : 'Your fresh harvest'}</h2><p className="mt-2 text-sm">{order.items}</p><div className="my-4 border-t border-forest/15"/><p className="flex items-center gap-2 text-sm font-bold"><Icon name="pin"/> {location?.label ?? 'No delivery location selected'}</p></aside></div>
+          <h1 className="mb-5 font-editorial text-4xl tracking-tight sm:text-5xl">Order tracking</h1>
+          {orders.length < 2 ? <MarketNotice title="No orders to track" description="Place a demo order from your cart to try tracking. No real delivery will be booked."><button onClick={() => selectView(0)} className={marketButton}>Browse the market<Icon name="arrow" size={17}/></button></MarketNotice> :
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]"><section className="overflow-hidden border border-forest/15 bg-white"><RouteMap moving={moving}/><p className="p-4 text-sm">Illustrated route for this demo order. Not live GPS.</p></section><aside className="self-start border border-forest/15 bg-white p-5"><p className="text-sm font-bold text-teal">Demo order #{order.id}</p><h2 className="mt-2 text-xl font-extrabold">{status}</h2><p className="mt-2 text-sm wrap-anywhere">{order.items}</p><div className="my-4 border-t border-forest/15"/><p className="flex items-center gap-2 text-sm font-bold"><Icon name="pin"/> {location?.label ?? 'No delivery location selected'}</p></aside></div>}
         </>}
         {role === 0 && view === 2 && <>
-          <SectionHeading kicker="YOUR NEIGHBOURHOOD FINDS" title="My cart"/>
-          <div className={`${card} max-w-3xl p-4 sm:p-6`}>{count === 0 ? <div><p className="mb-4">Your basket is empty.</p><button onClick={() => selectView(0)} className={primary}>Explore the marketplace</button></div> : <>
-            {cartItems.map(({ item, qty }) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-forest/10 py-3"><div><p className="font-extrabold">{item.name}</p><p className="text-sm">₹{item.price} / {item.unit}</p></div><div className="flex items-center gap-2"><button className={`${secondary} w-11 px-0`} onClick={() => quantity(item, -1)} aria-label={`Remove one ${item.name}`}><Icon name="minus" size={16}/></button><span className="text-sm font-bold">{qty}</span><button className={`${secondary} w-11 px-0`} disabled={qty >= item.stock} onClick={() => quantity(item, 1)} aria-label={`Add one ${item.name}`}><Icon name="plus" size={16}/></button></div></div>)}
-            <p className="my-5 flex justify-between font-extrabold">Total <span>₹{total}</span></p><button onClick={checkout} className={primary}>Place demo order<Icon name="arrow"/></button>
-          </>}</div>
+          <h1 className="mb-5 font-editorial text-4xl tracking-tight sm:text-5xl">Your cart</h1>
+          {count === 0 ? <MarketNotice title="Your cart is empty" description="Add something from the market and it’ll show up here."><button onClick={() => selectView(0)} className={marketButton}>Browse the market<Icon name="arrow" size={17}/></button></MarketNotice> :
+            <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+              <ul className="divide-y divide-forest/15 border border-forest/15 bg-white px-4 sm:px-5" aria-label="Cart items">
+                {cartItems.map(({ item, qty }) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div className="min-w-0"><p className="font-extrabold wrap-anywhere">{item.name}</p><p className="text-sm">₹{item.price} / {item.unit}</p></div><div className="flex items-center gap-2"><button className={`${secondary} w-11 rounded-md px-0`} onClick={() => quantity(item, -1)} aria-label={`Remove one ${item.name}`}><Icon name="minus" size={16}/></button><span className="text-sm font-bold">{qty}</span><button className={`${secondary} w-11 rounded-md px-0 disabled:opacity-60`} disabled={qty >= item.stock} onClick={() => quantity(item, 1)} aria-label={`Add one ${item.name}`}><Icon name="plus" size={16}/></button><strong className="ml-1 text-sm">₹{item.price * qty}</strong></div></li>)}
+              </ul>
+              <aside className="border border-forest/15 border-t-4 border-t-teal bg-white p-5"><h2 className="font-extrabold">Order summary</h2><p className="mt-3 flex justify-between text-sm"><span>{count} {count === 1 ? 'item' : 'items'}</span><strong>₹{total}</strong></p><button onClick={checkout} className={`${marketButton} mt-4 w-full`}>Place demo order<Icon name="arrow" size={17}/></button><p className="mt-2 text-sm">Demo only. No payment or delivery.</p></aside>
+            </div>}
         </>}
         {role === 1 && <>
           <SectionHeading kicker="GROWER WORKSPACE" title={view === 0 ? 'Your garden at a glance' : view === 1 ? 'My items' : 'Orders'}><button className={primary} onClick={() => setModal('produce')}><Icon name="plus" size={18}/><span>Add Produce <span className="font-medium">(Photo or Voice)</span></span><span className="grid size-7 place-items-center rounded-full bg-leaf text-forest motion-safe:animate-[mic-pulse_2s_ease-out_infinite]"><Icon name="mic" size={15}/></span></button></SectionHeading>
