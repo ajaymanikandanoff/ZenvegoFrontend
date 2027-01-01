@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Dashboard } from './dashboard'
-import { Brand, Icon, Modal, fieldStyle, linkStyle, shell, solid } from './market-ui'
+import { Brand, Icon, Modal, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
 
 const portals = {
   customer: { name: 'Customer', href: '/', icon: 'basket' },
@@ -69,6 +69,9 @@ function readRoles(value: unknown): Portal[] {
 export function Entry({ portal }: { portal: Portal }) {
   const [language, setLanguage] = useState<Language>('en')
   const [signup, setSignup] = useState(false)
+  const [otpPreview, setOtpPreview] = useState(false)
+  const [signupEmail, setSignupEmail] = useState('')
+  const otpHeading = useRef<HTMLHeadingElement>(null)
   const [shown, setShown] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -92,6 +95,10 @@ export function Entry({ portal }: { portal: Portal }) {
   ] = languages[language]
 
   useEffect(() => {
+    if (otpPreview) otpHeading.current?.focus()
+  }, [otpPreview])
+
+  useEffect(() => {
     const controller = new AbortController()
     check.current = controller
     fetch('/session', { cache: 'no-store', signal: controller.signal })
@@ -109,8 +116,14 @@ export function Entry({ portal }: { portal: Portal }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
-    check.current?.abort()
     const fields = new FormData(event.currentTarget)
+    if (creating && !otpPreview) {
+      setSignupEmail(String(fields.get('email')))
+      setOtpPreview(true)
+      setError('')
+      return
+    }
+    check.current?.abort()
     setError('')
     setPending(true)
     try {
@@ -203,22 +216,29 @@ export function Entry({ portal }: { portal: Portal }) {
             : 'Use the email registered with your partner account.'}
       </p>
       <form
+        key={String(creating)}
         aria-label={`${portals[portal].name} ${creating ? 'signup' : 'sign in'}`}
         onSubmit={submit}
         className="mt-5 space-y-3.5 sm:mt-6"
       >
+        <div hidden={creating && otpPreview} className="space-y-3.5">
         <label className="block text-sm font-bold">
           {emailLabel}
           <input
             name="email"
             type="email"
-            autoComplete="username"
+            autoComplete={creating ? 'email' : 'username'}
             required
             maxLength={254}
             placeholder="you@example.com"
             className={`${fieldStyle} mt-2`}
           />
         </label>
+        {creating && <label className="block text-sm font-bold">
+          Mobile number (+91)
+          <input name="phone" type="tel" inputMode="tel" autoComplete="tel-national" required pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit mobile number" className={`${fieldStyle} mt-2`}/>
+          <span className="mt-1 block text-sm font-normal">Preview only. This number isn’t submitted; you can save a delivery number in your profile.</span>
+        </label>}
         <div>
           <label htmlFor="entry-password" className="text-sm font-bold">
             {passwordLabel}
@@ -252,6 +272,21 @@ export function Entry({ portal }: { portal: Portal }) {
             </p>
           )}
         </div>
+        </div>
+        {creating && otpPreview && (
+          <section aria-labelledby="otp-preview-title" className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4">
+            <h3 ref={otpHeading} tabIndex={-1} id="otp-preview-title" className="text-base font-extrabold text-teal">Step 2 of 2 · Email verification preview</h3>
+            <p className="text-sm wrap-anywhere">No code was sent to <strong>{signupEmail}</strong>. You can still create an account using the existing email and password flow, without verification.</p>
+            <label className="block text-sm font-bold">6-digit email code
+              <input className={`${fieldStyle} mt-1`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" disabled />
+            </label>
+            <button type="button" disabled={pending} className={linkStyle} onClick={() => {
+              const email = otpHeading.current?.closest('form')?.querySelector<HTMLInputElement>('input[name="email"]')
+              setOtpPreview(false)
+              requestAnimationFrame(() => email?.focus())
+            }}>Edit details</button>
+          </section>
+        )}
         {error && (
           <p
             role="alert"
@@ -261,10 +296,16 @@ export function Entry({ portal }: { portal: Portal }) {
           </p>
         )}
         <button type="submit" disabled={pending} className={`${solid} w-full`}>
-          {pending ? 'Please wait…' : creating ? createLabel : signIn}
+          {pending ? 'Please wait…' : creating ? (otpPreview ? 'Create account without verification' : 'Preview email verification') : signIn}
           <Icon name="arrow" size={18} />
         </button>
       </form>
+      {isCustomer && <div className="mt-4 space-y-1">
+        <button type="button" className={`${light} w-full border-forest/20 bg-white disabled:opacity-100`} disabled aria-describedby="google-unavailable">
+          <span aria-hidden="true" className="text-lg font-extrabold text-[#225ec2]">G</span> Continue with Google
+        </button>
+        <p id="google-unavailable" className="text-center text-sm">Google sign-in isn’t connected yet.</p>
+      </div>}
       {isCustomer ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm">
           <span>{creating ? existingLabel : newLabel}</span>
@@ -273,6 +314,7 @@ export function Entry({ portal }: { portal: Portal }) {
             disabled={pending}
             onClick={() => {
               setSignup(!signup)
+              setOtpPreview(false)
               setError('')
               setShown(false)
             }}
@@ -322,6 +364,8 @@ export function Entry({ portal }: { portal: Portal }) {
           signOut={signOut}
           openLogin={(create) => {
             setSignup(!!create)
+            setOtpPreview(false)
+            setSignupEmail('')
             setShown(false)
             setError('')
             setLoginOpen(true)

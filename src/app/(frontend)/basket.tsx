@@ -1,14 +1,62 @@
 'use client'
 
 import Image from 'next/image'
-import type { MarketItem } from '@/lib/local-market'
-import { money } from '@/lib/market-search'
+import type { MarketItem, ShoppingLine } from '@/lib/local-market'
+import { marketTerm, money } from '@/lib/market-search'
 import type { Basket } from '@/lib/market-search'
 import { CategoryStamp } from './customer-tools'
 import { Quantity } from './market-browser'
 import { Icon, Photo, RouteMap, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
 import type { Order, OrderState } from './market-ui'
 import type { ShopActions } from './storefront'
+
+const pairings = [
+  { match: ['tomato', 'onion'], names: ['Coriander', 'Green chilli', 'Ginger', 'Lemon'] },
+  { match: ['spinach', 'greens', 'okra', 'brinjal'], names: ['Tomato', 'Onion', 'Garlic', 'Lemon'] },
+  { match: ['mango', 'banana', 'papaya', 'guava', 'apple'], names: ['Mint', 'Lemon', 'Cucumber', 'Pomegranate'] },
+  { match: ['carrot', 'cucumber', 'beetroot'], names: ['Lemon', 'Coriander', 'Coconut', 'Tomato'] },
+]
+const interestPicks: Record<string, string[]> = {
+  Vegetables: ['Carrot', 'Okra', 'Tomato'], Fruits: ['Banana', 'Mango', 'Guava'],
+  Herbs: ['Mint', 'Coriander', 'Curry leaf'], Plants: ['Tulsi', 'Mint plant'],
+  'Budget picks': ['Potato', 'Onion', 'Banana'],
+}
+
+function CartSuggestions({ basket, items, list, interests, budgetLeft, adjust, find }: {
+  basket: Basket; items: MarketItem[]; list: ShoppingLine[]; interests: string[]; budgetLeft?: number
+  adjust: (item: MarketItem, amount: number) => void; find: (name: string) => void
+}) {
+  const inCart = Object.values(basket).map(({item}) => marketTerm(item.name))
+  const has = (term: string) => inCart.some((name) => name.includes(marketTerm(term)))
+  const wish = list.filter((line) => !line.done && line.name.trim() && !has(line.name))
+  const paired = pairings.filter((group) => group.match.some(has)).flatMap((group) => group.names)
+  const ideas = [...new Set([...wish.map((line) => line.name), ...paired,
+    ...interests.flatMap((interest) => interestPicks[interest] ?? []),
+    'Tomato', 'Onion', 'Lemon', 'Coriander', 'Banana', 'Cucumber'])].filter((name) => !has(name))
+  const score = (name: string) => {
+    const term = marketTerm(name)
+    const index = ideas.findIndex((idea) => term.includes(marketTerm(idea)))
+    return index < 0 ? ideas.length : index
+  }
+  const nearby = items.filter((item) => item.stock > 0 && !basket[item.id] &&
+    (budgetLeft === undefined || item.price <= budgetLeft)).sort((a, b) =>
+      score(a.name) - score(b.name) || (interests.includes('Budget picks') ? a.price - b.price : (a.distance ?? 0) - (b.distance ?? 0)),
+    ).slice(0, 8)
+  return <section aria-labelledby="cart-ideas" className="mt-8 rounded-3xl border border-forest/15 bg-white p-5 sm:p-7">
+    <p className="text-sm font-extrabold tracking-wider text-teal uppercase">A little extra</p>
+    <h2 id="cart-ideas" className="mt-1 font-editorial text-3xl font-semibold">Complete your basket</h2>
+    <p className="mt-2 text-sm">Ideas from your shopping list, what’s in your cart and your preferences.</p>
+    {nearby.length > 0 && <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {nearby.map((item) => <div key={item.id} className="min-w-0 rounded-2xl border border-forest/15 bg-cream p-3">
+        <p className="text-sm font-extrabold wrap-anywhere">{item.name}</p>
+        <p className="mt-1 text-sm">{money(item.price)} / {item.unit}</p>
+        <button type="button" aria-label={`Add ${item.name} to cart`} className={`${linkStyle} mt-1`} onClick={() => adjust(item, 1)}><Icon name="plus" size={16}/>Add to cart</button>
+      </div>)}
+    </div>}
+    <p className="mt-4 text-sm font-bold">{nearby.length ? 'More things to look for' : 'Search ideas · not a stock guarantee'}{budgetLeft !== undefined && nearby.length === 0 && items.length > 0 ? ' · No add-ons fit the remaining budget' : ''}</p>
+    <div className="mt-2 flex flex-wrap gap-2">{ideas.slice(0, 10).map((name) => <button key={name} type="button" className={`${light} max-w-full wrap-anywhere`} onClick={() => find(name)}><Icon name="search" size={16}/>{name}</button>)}</div>
+  </section>
+}
 
 function EmptyBasket({ actions, tracking = false }: { actions: ShopActions; tracking?: boolean }) {
   return (
@@ -54,6 +102,9 @@ export function Cart({
   checkout,
   budget,
   setBudget,
+  list,
+  interests,
+  find,
 }: {
   basket: Basket
   items: MarketItem[]
@@ -65,6 +116,9 @@ export function Cart({
   checkout: (summary: string, total: number) => void
   budget: string
   setBudget: (next: string) => void
+  list: ShoppingLine[]
+  interests: string[]
+  find: (name: string) => void
 }) {
   // Keep unavailable lines visible when the shopper moves to another area.
   const rows = Object.values(basket).map(({ item, qty }) => {
@@ -212,6 +266,7 @@ export function Cart({
           </aside>
         </div>
       )}
+      <CartSuggestions basket={basket} items={loading || error ? [] : items} list={list} interests={interests} budgetLeft={Number(budget) > 0 ? difference : undefined} adjust={adjust} find={find}/>
     </div>
   )
 }

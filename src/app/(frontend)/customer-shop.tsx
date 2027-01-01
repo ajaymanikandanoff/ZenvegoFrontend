@@ -5,18 +5,20 @@ import { approximate } from '@/lib/local-market'
 import type { CustomerAccount, MarketItem, MarketLocation, ShoppingLine } from '@/lib/local-market'
 import { adjustBasket, allProduce } from '@/lib/market-search'
 import type { Basket, MarketQuery } from '@/lib/market-search'
+import { detectScript } from '@/lib/india-languages'
 import { Cart, OrderTracking } from './basket'
 import {
   AddressPicker,
   CustomerSettings,
   useVoiceAssistant,
-  voiceLanguages,
   voiceQuery,
 } from './customer-tools'
 import { MarketBrowser } from './market-browser'
 import { Icon, Modal, RoleSwitcher, fieldStyle, linkStyle, solid } from './market-ui'
 import type { Order, OrderState, PortalAccess } from './market-ui'
 import { MealPlanner, ShoppingList, useMarketList } from './shopping-list'
+import { ShoppingPreferences } from './shopping-preferences'
+import type { Preferences } from './shopping-preferences'
 import { MarketGuide, ShopFooter, ShopHeader, Storefront } from './storefront'
 import type { ShopActions, ShopPage } from './storefront'
 
@@ -105,7 +107,9 @@ export function CustomerShop({
   const [budget, setBudget] = useState('')
   const [voiceDraft, setVoiceDraft] = useState('')
   const [jumpToPlanner, setJumpToPlanner] = useState(false)
-  const { voice, listen, cancel, listening, language, setLanguage } = useVoiceAssistant()
+  const [preferences, setPreferences] = useState<Preferences>({ language: '', household: 4, interests: [] })
+  const { voice, listen, cancel, listening } = useVoiceAssistant(preferences.language)
+  const voiceScript = detectScript(voiceDraft)
   const customer = useCustomer(signedIn)
   const stock = useLocalStock(signedIn, area)
   const list = useMarketList(customer.account, (shoppingList) => {
@@ -203,7 +207,7 @@ export function CustomerShop({
         {page === 'home' && (
           <>
             <Storefront actions={actions} area={area} />
-            <MealPlanner onAdd={addToList} openList={actions.list} />
+            <MealPlanner onAdd={addToList} openList={actions.list} initialServings={preferences.household} />
           </>
         )}
         {page === 'market' && (
@@ -229,6 +233,9 @@ export function CustomerShop({
             checkout={checkout}
             budget={budget}
             setBudget={setBudget}
+            list={list.remaining}
+            interests={preferences.interests}
+            find={(name) => browse({ term: name })}
           />
         )}
         {page === 'tracking' && (
@@ -308,6 +315,7 @@ export function CustomerShop({
               )}
             </p>
           )}
+          {panel === 'account' && customer.account && <ShoppingPreferences value={preferences} save={setPreferences}/>}
           <RoleSwitcher access={access} />
           <button onClick={access.signOut} className={`${linkStyle} mt-5`}>
             <Icon name="logout" size={17} />
@@ -325,28 +333,12 @@ export function CustomerShop({
             }}
           >
             <p className="text-sm leading-relaxed">
-              Say a product or category, like “mango” or “காய்கறிகள்”. Check the phrase before you
-              search.
+              Say a product or category, like “mango” or “காய்கறிகள்”, to search automatically. Speech support depends on your browser and device language. You can refine the search on the results page or type below.
             </p>
-            <label className="block text-sm font-bold">
-              Speaking language
-              <select
-                value={language}
-                disabled={listening}
-                onChange={(e) => setLanguage(e.target.value)}
-                className={`${fieldStyle} mt-2`}
-              >
-                {voiceLanguages.map(([locale, label]) => (
-                  <option key={locale} value={locale}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
             <button
               type="button"
               aria-pressed={listening}
-              onClick={() => listen((text) => setVoiceDraft(text.slice(0, 90)))}
+              onClick={() => listen((text) => browse(voiceQuery(text.slice(0, 90))))}
               className="mx-auto flex min-h-24 flex-col items-center justify-center gap-2 py-1 text-sm font-bold text-teal"
             >
               <span
@@ -371,6 +363,7 @@ export function CustomerShop({
                 className={`${fieldStyle} mt-2`}
               />
             </label>
+            {voiceScript && <p className="text-sm font-bold text-teal">Script detected: {voiceScript.name}</p>}
             <button className={`${solid} w-full`} disabled={!voiceDraft.trim()}>
               Search market
               <Icon name="arrow" size={17} />

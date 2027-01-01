@@ -55,8 +55,18 @@ function Partners() {
     function close(event: PointerEvent) {
       if (!menu.current?.contains(event.target as Node)) setOpen(false)
     }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && menu.current?.contains(document.activeElement)) {
+        setOpen(false)
+        toggle.current?.focus()
+      }
+    }
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
   }, [open])
   return (
     <div
@@ -64,12 +74,6 @@ function Partners() {
       className="relative"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          setOpen(false)
-          toggle.current?.focus()
-        }
       }}
     >
       <button

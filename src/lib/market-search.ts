@@ -24,18 +24,48 @@ const localNames: Record<string, string> = {
   takkali: 'tomato',
   टमाटर: 'tomato',
   టమాటా: 'tomato',
+  ಟೊಮೆಟೊ: 'tomato',
+  തക്കാളി: 'tomato',
+  টমেটো: 'tomato',
+  ટામેટાં: 'tomato',
+  ਟਮਾਟਰ: 'tomato',
+  ଟମାଟୋ: 'tomato',
   வெங்காயம்: 'onion',
   vengayam: 'onion',
   प्याज: 'onion',
+  प्याज़: 'onion',
   ఉల్లిపాయ: 'onion',
+  ಈರುಳ್ಳಿ: 'onion',
+  ഉള്ളി: 'onion',
+  পেঁয়াজ: 'onion',
+  ડુંગળી: 'onion',
+  ਪਿਆਜ਼: 'onion',
+  ପିଆଜ: 'onion',
+  कांदा: 'onion',
+  پیاز: 'onion',
   வாழைப்பழம்: 'banana',
   vazhaipazham: 'banana',
   மாம்பழம்: 'mango',
   mambazham: 'mango',
+  आम: 'mango',
+  आंबा: 'mango',
+  మామిడి: 'mango',
+  ಮಾವು: 'mango',
+  മാങ്ങ: 'mango',
+  আম: 'mango',
+  કેરી: 'mango',
+  ਅੰਬ: 'mango',
+  ଆମ୍ବ: 'mango',
+  آم: 'mango',
   கீரை: 'greens',
   keerai: 'greens',
   பசலைக்கீரை: 'spinach',
   palak: 'spinach',
+  पालक: 'spinach',
+  ಪಾಲಕ್: 'spinach',
+  పాలకూర: 'spinach',
+  પાલક: 'spinach',
+  ਪਾਲਕ: 'spinach',
   கத்தரிக்காய்: 'brinjal',
   kathirikai: 'brinjal',
   eggplant: 'brinjal',
@@ -61,10 +91,12 @@ const localNames: Record<string, string> = {
 
 export function marketTerm(text: string) {
   return text
+    .normalize('NFC')
+    .replace(/[\p{P}]+/gu, ' ')
     .trim()
     .toLowerCase()
     .split(/\s+/)
-    .map((word) => localNames[word] ?? word)
+    .map((word) => Object.hasOwn(localNames, word) ? localNames[word] : word)
     .join(' ')
 }
 

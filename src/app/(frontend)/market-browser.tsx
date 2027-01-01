@@ -259,6 +259,16 @@ export function MarketBrowser({
           </button>
         )}
       </div>
+      {!filtered && <section className="relative isolate mt-5 overflow-hidden rounded-3xl bg-forest px-5 py-8 text-white sm:px-8 sm:py-12">
+        <Image src="/market-produce.webp" alt="" fill unoptimized sizes="(max-width: 768px) 100vw, 90vw" className="-z-20 object-cover object-right" onError={(event) => { event.currentTarget.hidden = true }} />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-linear-to-r from-forest via-forest/90 to-forest/15"/>
+        <p className="text-sm font-extrabold tracking-wider text-cream uppercase">The vegetable edit</p>
+        <h2 className="mt-2 max-w-sm font-editorial text-3xl leading-tight font-semibold sm:text-5xl">Start with something fresh.</h2>
+        <p className="mt-2 max-w-xs text-sm font-semibold">From crisp okra to juicy tomatoes. See what growers have near your PIN.</p>
+        <button type="button" className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-full bg-cream px-5 text-sm font-extrabold text-forest hover:bg-white" onClick={() => change({ category: 'vegetables' })}>
+          Browse vegetables <Icon name="arrow" size={17}/>
+        </button>
+      </section>}
       <div className="mt-5 flex flex-wrap gap-3">
         <div className="flex min-h-[54px] min-w-36 flex-1 items-center gap-2 rounded-full border border-forest/20 bg-white pr-2 pl-4 focus-within:border-teal focus-within:ring-1 focus-within:ring-teal sm:gap-3 sm:pl-5">
           <Icon name="search" size={21} />

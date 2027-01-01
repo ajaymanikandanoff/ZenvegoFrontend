@@ -6,6 +6,7 @@ import type { FormEvent } from 'react'
 import { listLimit, readShoppingList } from '@/lib/local-market'
 import type { CustomerAccount, ShoppingLine } from '@/lib/local-market'
 import { accountRequest } from './customer-tools'
+import { DishDiscovery } from './dish-discovery'
 import { Icon, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
 
 // Each preset is a calculator for fresh ingredients, not an item for sale.
@@ -36,12 +37,15 @@ const meals = [
 export function MealPlanner({
   onAdd,
   openList,
+  initialServings = 4,
 }: {
   onAdd: (items: ShoppingLine[]) => void
   openList: () => void
+  initialServings?: number
 }) {
   const [selected, setSelected] = useState(0)
-  const [servings, setServings] = useState(4)
+  const [servingsOverride, setServingsOverride] = useState<number | null>(null)
+  const servings = servingsOverride ?? initialServings
   const meal = meals[selected]
   const lines = Object.entries(meal.gramsPerPerson).map(([name, grams]) => ({
     name,
@@ -118,7 +122,7 @@ export function MealPlanner({
                 aria-label="Fewer servings"
                 className="grid size-11 place-items-center disabled:opacity-40"
                 disabled={servings <= 1}
-                onClick={() => setServings(servings - 1)}
+                onClick={() => setServingsOverride(servings - 1)}
               >
                 <Icon name="minus" size={17} />
               </button>
@@ -127,7 +131,7 @@ export function MealPlanner({
                 aria-label="More servings"
                 className="grid size-11 place-items-center disabled:opacity-40"
                 disabled={servings >= 12}
-                onClick={() => setServings(servings + 1)}
+                onClick={() => setServingsOverride(servings + 1)}
               >
                 <Icon name="plus" size={17} />
               </button>
@@ -167,6 +171,7 @@ export function MealPlanner({
             </button>
           </div>
         </div>
+        <div className="md:col-span-2"><DishDiscovery add={onAdd}/></div>
       </div>
     </section>
   )

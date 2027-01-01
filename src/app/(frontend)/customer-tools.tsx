@@ -5,6 +5,8 @@ import type { FormEvent } from 'react'
 import { addressLabels, approximate, categories } from '@/lib/local-market'
 import type { Address, Category, CustomerAccount, MarketLocation, Point } from '@/lib/local-market'
 import { marketTerm } from '@/lib/market-search'
+import { preferredSpeechLocale } from '@/lib/india-languages'
+import type { IndiaLanguage } from '@/lib/india-languages'
 
 import { Icon, fieldStyle, light as outline, solid as action } from './market-ui'
 const input = `${fieldStyle} mt-1.5 block`
@@ -55,17 +57,10 @@ type BrowserSpeech = {
   start: () => void
   abort: () => void
 }
-export const voiceLanguages = [
-  ['en-IN', 'English'],
-  ['ta-IN', 'தமிழ்'],
-  ['te-IN', 'తెలుగు'],
-  ['hi-IN', 'हिन्दी'],
-] as const
-export function useVoiceAssistant() {
+export function useVoiceAssistant(preferred: IndiaLanguage | '' = '') {
   const service = useRef<BrowserSpeech | null>(null)
   const [listening, setListening] = useState(false)
   const [voice, setVoice] = useState('')
-  const [language, setLanguage] = useState('en-IN')
   useEffect(
     () => () => {
       const current = service.current
@@ -96,7 +91,7 @@ export function useVoiceAssistant() {
       return
     }
     const current = new Recognizer()
-    current.lang = language
+    current.lang = preferredSpeechLocale(preferred)
     current.interimResults = true
     current.continuous = false
     service.current = current
@@ -141,7 +136,7 @@ export function useVoiceAssistant() {
       setVoice('The microphone couldn’t start. Please try again or type.')
     }
   }
-  return { voice, listen, listening, cancel, language, setLanguage, setVoice }
+  return { voice, listen, listening, cancel, setVoice }
 }
 
 const categoryWords: Record<Category, string[]> = {
@@ -167,6 +162,8 @@ export function voiceQuery(text: string): { term: string; category: Category | '
     .replace(/^(?:please\s+)?(?:find|search for|show me|show|look for)\s+/u, '')
     .replace(/\s+(?:near me|nearby|please)$/u, '')
     .trim()
+    .replace(/^(?:எனக்கு|मुझे)\s+/u, '')
+    .replace(/\s+(?:வேண்டும்|வேணும்|चाहिए|కావాలి|ಬೇಕು|വേണം)$/u, '')
   const category = categories.find(({ value }) => categoryWords[value].includes(cleaned))?.value
   if (category) return { term: '', category }
   return { term: marketTerm(cleaned), category: 'all' }
