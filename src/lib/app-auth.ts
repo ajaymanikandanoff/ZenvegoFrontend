@@ -1,6 +1,6 @@
 import 'server-only'
 import { cookies } from 'next/headers'
-import { createPayloadRequest, getPayload, logoutOperation } from 'payload'
+import { createPayloadRequest, getPayload, JWTAuthentication, logoutOperation } from 'payload'
 import config from '@payload-config'
 
 const cookieName = 'app-session'
@@ -10,8 +10,12 @@ export function createAppAuth(collection: 'users') {
     const token = (await cookies()).get(cookieName)?.value
     if (!token) return null
     const payload = await getPayload({ config })
-    const { user } = await payload.auth({
-      headers: new Headers({ Authorization: `JWT ${token}` }),
+    // Validate only the dedicated app cookie with Payload's local strategy,
+    // independently of the platform-managed Admin auth strategy.
+    const { user } = await JWTAuthentication({
+      payload,
+      strategyName: 'local-jwt',
+      headers: new Headers({ Authorization: `JWT ${token}`, DisableAutologin: 'true' }),
     })
     return user?.collection === collection ? user : null
   }
