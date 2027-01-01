@@ -1,4 +1,38 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Tamil', sans-serif;
+  --font-editorial: 'Fraunces', Georgia, serif;
+  --color-cream: #F9F8F3;
+  --color-teal: #005F56;
+  --color-leaf: #76B82A;
+  --color-foliage: #1F8A4C;
+  --color-harvest: #F37021;
+  --color-forest: #0A3631;
+}
+
+@layer base {
+  :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@keyframes scoot {
+  0% { transform: translate(225px, 215px); }
+  31% { transform: translate(303px, 171px); }
+  46% { transform: translate(302px, 135px); }
+  63% { transform: translate(358px, 135px); }
+  88%, 100% { transform: translate(438px, 147px); }
+}
+
+@keyframes mic-pulse {
+  0% { box-shadow: 0 0 0 0 #76B82A; }
+  70%, 100% { box-shadow: 0 0 0 6px transparent; }
+}
 
 .figma-custom-code-fragment {
   display: contents;
