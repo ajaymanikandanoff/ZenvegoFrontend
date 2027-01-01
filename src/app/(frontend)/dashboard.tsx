@@ -299,9 +299,9 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
             </div>
             <div className="relative hidden min-h-32 bg-forest sm:block"><Photo src="/market-photo.webp" className="absolute inset-0 h-full w-full object-cover object-[center_62%]"/></div>
           </section>
-          <div className="mb-6 grid grid-cols-2 gap-2.5 xl:grid-cols-4" aria-label="Shop by category">
-            {categories.map((item, i) => <button onClick={() => setCategory(category === item.value ? 'all' : item.value)} key={item.value} aria-pressed={category === item.value} className={`flex min-h-[80px] min-w-0 items-center gap-1.5 rounded-lg border px-2 py-2.5 text-left sm:gap-3 sm:px-4 ${category === item.value ? 'border-teal bg-teal text-white' : 'border-forest/15 bg-white hover:border-teal'}`}>
-              <span className={`shrink-0 ${category === item.value ? 'text-white' : i === 1 ? 'text-forest' : 'text-teal'}`}><CategoryStamp category={item.value}/></span><span className="min-w-0"><strong className="block text-sm font-extrabold">{item.label}</strong><span className="hidden text-sm sm:block">{item.sample}</span></span>
+          <div role="group" className="mb-5 flex flex-wrap gap-1.5 sm:gap-2" aria-label="Shop by category">
+            {categories.map(item => <button onClick={() => setCategory(category === item.value ? 'all' : item.value)} key={item.value} aria-pressed={category === item.value} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border px-1.5 text-sm font-bold [&_svg]:size-4 sm:gap-1.5 sm:px-3 sm:[&_svg]:size-5 ${category === item.value ? 'border-teal bg-teal text-white' : 'border-forest/20 bg-white text-teal hover:border-teal'}`}>
+              <CategoryStamp category={item.value}/>{item.label}
             </button>)}
           </div>
           <SectionHeading kicker={location?.point ? 'WITHIN ABOUT 10 KM' : location?.postcode ? `PICKUP PIN · ${location.postcode}` : 'THE LOCAL MARKET'} title={search ? 'Search results' : categories.find(item => item.value === category)?.label ?? 'Available near you'}>
