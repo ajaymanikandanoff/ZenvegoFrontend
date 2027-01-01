@@ -3,6 +3,9 @@
 import Image from 'next/image'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import { approximate, categories, listingUnits } from '@/lib/local-market'
+import type { Category, CustomerAccount, MarketItem, MarketLocation, Point } from '@/lib/local-market'
+import { AddressPicker, CategoryStamp, CustomerSettings, useDeviceLocation, useVoiceAssistant, voiceLanguages, voiceQuery } from './customer-tools'
 
 const glyphs = {
   leaf: <><path d="M20 4c-9-1-15 3-15 9a5 5 0 0 0 5 5c6 0 10-5 10-14Z"/><path d="M3 21c3-5 6-8 12-12"/></>,
@@ -58,13 +61,6 @@ function Photo({ src, alt = '', className = '' }: { src: string; alt?: string; c
   return failed ? <div className={`${className} grid place-items-center bg-teal/10 text-teal`} role={alt ? 'img' : undefined} aria-label={alt || undefined}><Icon name="leaf" size={32}/></div> : <Image src={src} alt={alt} width={src === "/harvest.webp" ? 1024 : 512} height={src === "/harvest.webp" ? 1280 : 512} sizes="(max-width: 767px) 50vw, 30vw" unoptimized={src.startsWith("data:")} className={className} onError={() => setFailed(true)}/>
 }
 
-type Produce = { id: number; name: string; grower: string; price: number; unit: string; distance: string; image: string; stock: number }
-const initialItems: Produce[] = [
-  { id: 1, name: 'Heirloom Tomatoes', grower: 'Anita’s Terrace', price: 65, unit: '500 g', distance: '0.8', image: '/tomatoes.webp', stock: 12 },
-  { id: 2, name: 'Garden Spinach', grower: 'The Green Courtyard', price: 40, unit: '1 bunch', distance: '1.2', image: '/spinach.webp', stock: 8 },
-  { id: 3, name: 'Sweet Carrots', grower: 'Anita’s Terrace', price: 55, unit: '500 g', distance: '0.8', image: '/carrots.webp', stock: 15 },
-  { id: 4, name: 'Fresh Cucumbers', grower: 'Ravi’s Backyard', price: 45, unit: '500 g', distance: '1.6', image: '/cucumbers.webp', stock: 6 },
-]
 const nav: { label: string; icon: IconName }[][] = [
   [{ label: 'Marketplace', icon: 'home' }, { label: 'Live Tracking', icon: 'pin' }, { label: 'My Cart', icon: 'basket' }],
   [{ label: 'Overview', icon: 'home' }, { label: 'My Items', icon: 'box' }, { label: 'Orders', icon: 'chart' }],
@@ -72,34 +68,18 @@ const nav: { label: string; icon: IconName }[][] = [
 ]
 type OrderState = 'New order' | 'Accepted' | 'Delayed' | 'Rejected' | 'Picked up' | 'Delivered'
 type Order = { id: number; items: string; total: number; status: OrderState }
-type Speech = { onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void }
-function useVoice() {
-  const [voice, setVoice] = useState('')
-  function listen(next: (text: string) => void) {
-    const browser = window as Window & { SpeechRecognition?: new () => Speech; webkitSpeechRecognition?: new () => Speech }
-    const Recognizer = browser.SpeechRecognition || browser.webkitSpeechRecognition
-    if (!Recognizer) { setVoice('Voice isn’t available in this browser. You can type or use the on-screen controls.'); return }
-    const service = new Recognizer()
-    service.onresult = (e) => { next(e.results[0][0].transcript); setVoice('') }
-    service.onerror = () => setVoice('Couldn’t use the microphone. Try the on-screen controls.')
-    service.onend = () => setVoice((text) => text === 'Listening…' ? 'No speech heard. Try again or use the on-screen controls.' : text)
-    setVoice('Listening…')
-    try { service.start() } catch { setVoice('The microphone couldn’t start.') }
-  }
-  return { voice, setVoice, listen }
-}
 
 function RouteMap({ moving }: { moving: boolean }) {
   const streets = ['M-20 65 230 56 441 75 721 58','M-10 153 135 167 306 130 455 146 720 116','M-10 226 186 208 323 222 490 199 720 224','M-20 312 129 293 330 304 460 315 720 286','M62 -20 83 100 58 220 75 360','M175 -20 184 83 158 166 206 260 188 360','M319 -20 283 72 302 135 307 240 327 360','M449 -20 421 73 439 147 408 250 424 360','M590 -20 561 74 568 140 530 235 563 360','M662 -20 640 98 656 202 630 360','M-20 118 148 223 267 346','M385 -20 492 107 548 191 700 275']
   return <div className="relative h-[310px] overflow-hidden bg-[#eef1e8] sm:h-[350px]">
-    <svg aria-label="Illustrated delivery route from Anita’s Terrace to Jubilee Hills" role="img" viewBox="0 0 700 350" preserveAspectRatio="xMidYMid slice" className="h-full w-full">
+    <svg aria-label="Illustrated example delivery route" role="img" viewBox="0 0 700 350" preserveAspectRatio="xMidYMid slice" className="h-full w-full">
       <defs><pattern id="blocks" width="47" height="35" patternUnits="userSpaceOnUse"><path fill="#005F56" fillOpacity=".035" d="M4 4h32v21H4z"/></pattern></defs>
       <rect width="700" height="350" fill="url(#blocks)"/>
       <path d="m194 11 85-6-15 55-75-5Zm259 219 56-12 18 63-75 12ZM91 225l64-9 39 61-99 8Z" fill="#76B82A" opacity=".22"/>
       {streets.map(d => <path key={d} d={d} stroke="white" strokeWidth="9" fill="none"/>)}
       <path d="M-20 269 115 244 227 254 367 185 495 167 720 183" stroke="white" strokeWidth="16" fill="none"/>
-      <text x="205" y="46" fill="#0A3631" fontSize="14" fontWeight="700">KBR Park</text>
-      <text x="353" y="275" fill="#0A3631" fontSize="14" fontWeight="700">Jubilee Hills</text>
+      <text x="205" y="46" fill="#0A3631" fontSize="14" fontWeight="700">Pickup area</text>
+      <text x="353" y="275" fill="#0A3631" fontSize="14" fontWeight="700">Drop-off area</text>
       <path d="M174 210 225 215 303 171 302 135 358 135 438 147 502 132" fill="none" stroke="white" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round"/>
       <path d="M174 210 225 215 303 171 302 135 358 135 438 147 502 132" fill="none" stroke="#1F8A4C" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
       <circle cx="174" cy="210" r="9" stroke="white" strokeWidth="3" fill="#005F56"/><circle cx="502" cy="132" r="9" stroke="white" strokeWidth="3" fill="#005F56"/>
@@ -116,34 +96,73 @@ function SectionHeading({ kicker, title, children }: { kicker: string; title: st
   return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1.5 text-xs font-extrabold tracking-[0.15em] text-teal">{kicker}</p><h1 className="text-[29px] leading-tight font-extrabold tracking-[-0.05em] sm:text-[38px]">{title}</h1></div>{children}</div>
 }
 
-function ProduceForm({ onAdd, listen, onClose }: { onAdd: (produce: Produce) => void; listen: (next: (text: string) => void) => void; onClose: () => void }) {
+function ProduceForm({ onAdd, listen, onClose }: { onAdd: (produce: MarketItem) => void; listen: (next: (text: string) => void) => void; onClose: () => void }) {
   const [name, setName] = useState('')
-  const [image, setImage] = useState('')
-  function submit(e: FormEvent<HTMLFormElement>) {
+  const [point, setPoint] = useState<Point>()
+  const { locating, locate, geoNotice } = useDeviceLocation()
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (saving) return
+    if (!point) { setError('Share the current location at your produce pickup area.'); return }
     const data = new FormData(e.currentTarget)
-    if (!name.trim()) return
-    onAdd({ id: Date.now(), name: name.trim(), grower: 'My Home Garden', price: Number(data.get('price')), unit: String(data.get('unit')), stock: Number(data.get('stock')), distance: '0.8', image })
+    const approx = approximate(point)
+    data.set('latitude', String(approx.lat))
+    data.set('longitude', String(approx.lng))
+    setSaving(true)
+    setError('')
+    try {
+      const file = data.get('photo')
+      if (file instanceof File && file.size > 0) {
+        if (file.size > 12_000_000) throw new Error('Choose a smaller photo (up to 12 MB).')
+        const source = await createImageBitmap(file)
+        const factor = Math.min(1, 1200 / Math.max(source.width, source.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(source.width * factor)
+        canvas.height = Math.round(source.height * factor)
+        const context = canvas.getContext('2d')
+        if (!context) { source.close(); throw new Error('Couldn’t process the photo.') }
+        context.fillStyle = '#F9F8F3'
+        context.fillRect(0, 0, canvas.width, canvas.height)
+        context.drawImage(source, 0, 0, canvas.width, canvas.height)
+        source.close()
+        const image = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', .86))
+        if (!image) throw new Error('Couldn’t process the photo.')
+        data.set('photo', image, 'produce.jpg')
+      }
+      const response = await fetch('/market', { method: 'POST', body: data })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error)
+      onAdd(result.item)
+    } catch (err) { setError(err instanceof Error ? err.message : 'Couldn’t publish listing.') }
+    finally { setSaving(false) }
   }
+  const inputStyle = 'mt-1 block min-h-11 w-full rounded-md border border-forest/30 px-3 text-base'
   return <form className="space-y-4" onSubmit={submit}>
-    <label className="block text-sm font-bold">Produce name<input required value={name} onChange={e => setName(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-forest/25 px-3"/></label>
+    <label className="block text-sm font-bold">Listing name<input name="name" required maxLength={90} value={name} onChange={e => setName(e.target.value)} className={inputStyle}/></label>
     <button type="button" className={secondary} onClick={() => listen(setName)}><Icon name="mic"/> Voice input</button>
+    <label className="block text-sm font-bold">Garden or shop name<input name="grower" required maxLength={80} className={inputStyle}/></label>
+    <label className="block text-sm font-bold">Category<select name="category" className={inputStyle}>{categories.map(category => <option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
     <div className="grid grid-cols-2 gap-3">
-      <label className="text-sm font-bold">Price (₹)<input name="price" required type="number" min="1" className="mt-1 min-h-11 w-full rounded-xl border border-forest/25 px-3"/></label>
-      <label className="text-sm font-bold">Stock<input name="stock" required type="number" min="0" className="mt-1 min-h-11 w-full rounded-xl border border-forest/25 px-3"/></label>
+      <label className="text-sm font-bold">Price (₹)<input name="price" required type="number" min="1" max="100000" className={inputStyle}/></label>
+      <label className="text-sm font-bold">Stock<input name="stock" required type="number" min="0" max="10000" className={inputStyle}/></label>
     </div>
-    <label className="block text-sm font-bold">Unit<select name="unit" className="mt-1 min-h-11 w-full rounded-xl border border-forest/25 px-3"><option>500 g</option><option>1 kg</option><option>1 bunch</option><option>1 piece</option></select></label>
-    <label className="block text-sm font-bold">Produce photo (optional)<input type="file" accept="image/*" className="mt-1 block min-h-11 w-full pt-2" onChange={e => { const file = e.target.files?.[0]; if (file) { const reader = new FileReader(); reader.onload = () => setImage(String(reader.result)); reader.readAsDataURL(file) } else setImage('') }}/></label>
-    {image && <Photo src={image} alt="Selected produce" className="h-24 w-24 rounded-xl object-cover"/>}
-    <div className="flex flex-wrap gap-2"><button className={primary}>Publish listing</button><button type="button" onClick={onClose} className={secondary}>Cancel</button></div>
+    <label className="block text-sm font-bold">Unit<select name="unit" className={inputStyle}>{listingUnits.map(unit => <option key={unit}>{unit}</option>)}</select></label>
+    <label className="block text-sm font-bold">Pickup PIN code<input name="postcode" inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" required className={inputStyle}/></label>
+    <button type="button" className={secondary} onClick={() => locate(setPoint)} disabled={locating}><Icon name="navigate" size={16}/>{locating ? 'Locating…' : point ? 'Refresh pickup location' : 'Use current pickup location'}</button>
+    <p role="status" className="text-sm">{geoNotice || (point ? 'Pickup area attached.' : 'Only an approximate pickup area is used for nearby search.')}</p>
+    <label className="block text-sm font-bold">Listing photo (optional)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block min-h-11 w-full pt-2"/></label>
+    {error && <p role="alert" className="text-sm font-bold">{error}</p>}
+    <div className="flex flex-wrap gap-2"><button type="submit" disabled={saving} className={primary}>{saving ? 'Publishing…' : 'Publish listing'}</button><button type="button" onClick={onClose} className={secondary}>Cancel</button></div>
   </form>
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
-  return <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }} onClick={(e) => { if (e.target === e.currentTarget) onClose() }} className="m-auto max-h-[90svh] w-[min(92vw,480px)] rounded-3xl bg-white p-5 text-forest shadow-2xl backdrop:bg-forest/55 sm:p-7">
-    <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-xl font-extrabold">{title}</h2><button className="grid size-11 place-items-center rounded-full bg-cream" aria-label="Close" onClick={onClose}><Icon name="close"/></button></div>
+  return <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }} onClick={(e) => { if (e.target === e.currentTarget) onClose() }} className="m-auto max-h-[90svh] w-[min(92vw,510px)] rounded-xl bg-white p-5 text-forest shadow-2xl backdrop:bg-forest/55 sm:p-7">
+    <div className="mb-4 flex items-center justify-between gap-2"><h2 className="font-editorial text-[29px] leading-none tracking-tight">{title}</h2><button className="grid size-11 shrink-0 place-items-center rounded-full bg-cream" aria-label="Close" onClick={onClose}><Icon name="close"/></button></div>
     {children}
   </dialog>
 }
@@ -152,31 +171,81 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
   const [view, setView] = useState(0)
   const [profile, setProfile] = useState(false)
   const profileButton = useRef<HTMLButtonElement>(null)
-  const [modal, setModal] = useState<'location' | 'produce' | null>(null)
-  const [location, setLocation] = useState('Jubilee Hills')
-  const [items, setItems] = useState(initialItems)
-  const [basket, setBasket] = useState<Record<number, number>>({})
+  const [modal, setModal] = useState<'location' | 'produce' | 'account' | 'voice' | null>(null)
+  const [location, setLocation] = useState<MarketLocation | null>(null)
+  const [items, setItems] = useState<MarketItem[]>([])
+  const [growerItems, setGrowerItems] = useState<MarketItem[]>([])
+  const [basket, setBasket] = useState<Record<string, { item: MarketItem; qty: number }>>({})
+  const [category, setCategory] = useState<Category | 'all'>('all')
+  const [marketLoading, setMarketLoading] = useState(false)
+  const [marketError, setMarketError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const [account, setAccount] = useState<CustomerAccount | null>(null)
+  const [accountError, setAccountError] = useState('')
+  const [accountTab, setAccountTab] = useState<'profile' | 'addresses' | 'add'>('profile')
   const [search, setSearch] = useState('')
   const [online, setOnline] = useState(true)
   const [swipe, setSwipe] = useState(0)
   const [orders, setOrders] = useState<Order[]>([{ id: 1042, items: 'Heirloom Tomatoes · Garden Spinach', total: 105, status: 'New order' }])
-  const { voice, setVoice, listen } = useVoice()
+  const { voice, setVoice, listen, cancel, listening, language, setLanguage } = useVoiceAssistant()
+  const [heard, setHeard] = useState('')
+  const [voiceDraft, setVoiceDraft] = useState('')
+  useEffect(() => {
+    if (role !== 0) return
+    const controller = new AbortController()
+    fetch('/account', { signal: controller.signal, cache: 'no-store' }).then(async response => {
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      if (!controller.signal.aborted) { setAccount(body); setAccountError('') }
+    }).catch((err: Error) => { if (!controller.signal.aborted) setAccountError(err.message || 'Couldn’t load your account.') })
+    return () => controller.abort()
+  }, [role, refresh])
+  useEffect(() => {
+    if (role === 0 && !location || role === 2) return
+    const controller = new AbortController()
+    setMarketLoading(true)
+    setMarketError('')
+    fetch('/market', role === 0 ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+      body: JSON.stringify({ postcode: location?.postcode, point: location?.point ? approximate(location.point) : undefined }),
+    } : { signal: controller.signal, cache: 'no-store' }).then(async response => {
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      if (!controller.signal.aborted) {
+        if (role === 0) setItems(body.items)
+        else setGrowerItems(body.items)
+      }
+    }).catch((err: Error) => {
+      if (!controller.signal.aborted) setMarketError(err.message || 'Couldn’t load the market.')
+    }).finally(() => { if (!controller.signal.aborted) setMarketLoading(false) })
+    return () => controller.abort()
+  }, [role, location, refresh])
   const order = orders[0]
   const status = order.status
   const moving = status === 'Picked up'
-  const cartItems = items.filter(item => basket[item.id] > 0)
-  const count = cartItems.reduce((sum, item) => sum + basket[item.id], 0)
-  const total = cartItems.reduce((sum, item) => sum + item.price * basket[item.id], 0)
-  const results = items.filter(item => `${item.name} ${item.grower}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const cartItems = Object.values(basket).filter(entry => entry.qty > 0)
+  const count = cartItems.reduce((sum, entry) => sum + entry.qty, 0)
+  const total = cartItems.reduce((sum, entry) => sum + entry.item.price * entry.qty, 0)
+  const results = items.filter(item => (category === 'all' || item.category === category)
+    && `${item.name} ${item.grower} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase()))
   const canPickup = online && ['New order', 'Accepted', 'Delayed'].includes(status)
   const eta = status === 'Delivered' ? 'Delivered' : status === 'Rejected' ? 'Order declined' : moving ? '12 min' : status === 'Delayed' ? '35 min' : '24 min'
-  function selectView(next: number) { setView(next); setProfile(false); setVoice(''); window.scrollTo(0, 0) }
+  function selectView(next: number) { setView(next); setProfile(false); cancel(); window.scrollTo(0, 0) }
+  function openAccount(tab: typeof accountTab) { setProfile(false); setAccountTab(tab); setModal('account') }
+  function useLocation(next: MarketLocation) { setItems([]); setMarketLoading(true); setLocation(next); setModal(null); selectView(0) }
+  function closeVoice() { cancel(); setModal(null) }
+  function applyVoice() {
+    if (!voiceDraft.trim()) return
+    const command = voiceQuery(voiceDraft)
+    setSearch(command.term); setCategory(command.category); setHeard(voiceDraft); closeVoice(); selectView(0)
+  }
   function switchRole(next: number) { if (!allowed.includes(next)) return; changeRole(next); selectView(0); profileButton.current?.focus() }
   function updateOrder(next: OrderState) { setOrders(prev => prev.map((item, i) => i === 0 ? { ...item, status: next } : item)); setSwipe(0) }
-  function quantity(item: Produce, amount: number) { setBasket(prev => ({ ...prev, [item.id]: Math.max(0, Math.min(item.stock, (prev[item.id] || 0) + amount)) })) }
+  function quantity(item: MarketItem, amount: number) {
+    setBasket(prev => ({ ...prev, [item.id]: { item, qty: Math.max(0, Math.min(item.stock, (prev[item.id]?.qty ?? 0) + amount)) } }))
+  }
   function checkout() {
-    setOrders(prev => [{ id: prev[0].id + 1, items: cartItems.map(item => `${item.name} × ${basket[item.id]}`).join(' · '), total, status: 'New order' }, ...prev])
-    setItems(prev => prev.map(item => ({ ...item, stock: item.stock - (basket[item.id] || 0) })))
+    setOrders(prev => [{ id: prev[0].id + 1, items: cartItems.map(({ item, qty }) => `${item.name} × ${qty}`).join(' · '), total, status: 'New order' }, ...prev])
     setBasket({})
     selectView(1)
   }
@@ -188,18 +257,22 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
     <header className="relative z-20 border-b border-forest/10 bg-white">
       <div className="mx-auto flex max-w-[1536px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-8 lg:gap-5">
         <button aria-label="Zenvego dashboard" onClick={() => selectView(0)} className="flex min-h-11 items-center"><Brand/></button>
-        {role === 0 && <button onClick={() => setModal('location')} className="flex min-h-11 min-w-0 items-center gap-1.5 text-left text-sm font-bold text-teal"><Icon name="pin" size={19}/><span className="max-w-[95px] truncate sm:max-w-[145px]">{location}</span><Icon name="chevron" size={14} className="hidden sm:block"/></button>}
+        {role === 0 && <button onClick={() => setModal('location')} aria-label={location ? `Change shopping location: ${location.label}` : 'Set shopping location'} className="flex min-h-11 min-w-0 items-center gap-1.5 text-left text-sm font-bold text-teal"><Icon name="pin" size={19}/><span className="max-w-[91px] truncate sm:max-w-[145px]">{location?.label ?? 'Set location'}</span><Icon name="chevron" size={14} className="hidden sm:block"/></button>}
         {role === 0 && <div className="order-last flex min-h-11 w-full items-center gap-2 rounded-xl border border-forest/15 bg-cream px-3 lg:order-none lg:mx-auto lg:w-auto lg:max-w-md lg:flex-1">
-          <Icon name="search" size={18}/><input value={search} onChange={e => { setSearch(e.target.value); if (view !== 0) selectView(0) }} placeholder="Search fresh produce…" aria-label="Search fresh produce" className="min-w-0 flex-1 text-sm placeholder:text-forest/75"/>
-          <button onClick={() => listen((text) => { selectView(0); setSearch(text.replace(/[.!?]$/, '')) })} aria-label="Voice search" className="my-0.5 grid size-11 place-items-center rounded-full bg-leaf text-forest"><Icon name="mic" size={19}/></button>
+          <Icon name="search" size={18}/><input value={search} onChange={e => { setSearch(e.target.value); setHeard(''); if (view !== 0) selectView(0) }} placeholder="Search produce, plants and trees" aria-label="Search the local market" className="min-w-0 flex-1 text-base placeholder:text-forest/75"/>
+          <button onClick={() => { setVoiceDraft(''); setModal('voice') }} aria-label="Voice search" className="my-0.5 grid size-11 place-items-center rounded-full bg-leaf text-forest"><Icon name="mic" size={19}/></button>
         </div>}
         <div className="relative ml-auto flex items-center gap-1 sm:gap-2">
           {role === 0 && <button onClick={() => selectView(2)} aria-label={`Cart, ${count} items`} className="relative grid size-11 place-items-center rounded-xl bg-cream text-teal"><Icon name="basket"/>{count > 0 && <span className="absolute -top-1 right-0 rounded-full bg-leaf px-1.5 text-xs font-extrabold text-forest">{count}</span>}</button>}
           {role === 2 && <button role="switch" aria-checked={online} onClick={() => setOnline(!online)} className="flex min-h-11 items-center gap-2 rounded-full bg-cream px-2.5 text-sm font-bold sm:px-4"><span className={`relative h-5 w-9 rounded-full ${online ? 'bg-leaf' : 'bg-forest/35'}`}><span className={`absolute top-0.5 size-4 rounded-full bg-forest transition-[left] ${online ? 'left-[18px]' : 'left-0.5'}`}/></span>{online ? 'Online' : 'Offline'}</button>}
-          <button ref={profileButton} onClick={() => setProfile(!profile)} onKeyDown={e => { if (e.key === 'Escape') setProfile(false) }} aria-expanded={profile} aria-controls="profile-options" aria-label="Profile and switch role" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-1.5 text-teal hover:bg-teal/5 lg:px-2"><span className="grid size-8 place-items-center rounded-full bg-teal/10"><Icon name="user" size={17}/></span><span className="hidden text-sm font-bold sm:block">{roles[role].name}</span><Icon name="chevron" size={15} className="hidden sm:block"/></button>
+          <button ref={profileButton} onClick={() => setProfile(!profile)} onKeyDown={e => { if (e.key === 'Escape') setProfile(false) }} aria-expanded={profile} aria-controls="profile-options" aria-label="Profile and settings" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-1.5 text-teal hover:bg-teal/5 lg:px-2"><span className="grid size-8 place-items-center rounded-full bg-teal/10"><Icon name="user" size={17}/></span><span className="hidden max-w-32 truncate text-sm font-bold sm:block">{role === 0 && account?.name ? account.name : roles[role].name}</span><Icon name="chevron" size={15} className="hidden sm:block"/></button>
           {profile && <div id="profile-options" onKeyDown={e => { if (e.key === 'Escape') { setProfile(false); profileButton.current?.focus() } }} className={`${card} absolute top-full right-0 z-30 mt-2 w-60 p-2 shadow-xl`}>
             <div className="mx-2 my-2 inline-flex items-center gap-2 rounded-full bg-teal/10 px-3 py-1.5 text-xs font-extrabold text-teal"><Icon name="swap" size={15}/> {allowed.length > 1 ? 'Switch role' : roles[role].name}</div>
             {roles.map((item, i) => allowed.length > 1 && allowed.includes(i) && <button key={item.name} onClick={() => switchRole(i)} aria-current={role === i ? 'true' : undefined} className={`flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-bold ${role === i ? 'bg-teal text-white' : 'hover:bg-teal/5'}`}><Icon name={item.icon} size={17}/>{item.name}{role === i && <Icon name="check" size={16} className="ml-auto text-leaf"/>}</button>)}
+            {role === 0 && <>
+              <button onClick={() => openAccount('profile')} className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-bold hover:bg-cream"><Icon name="user" size={17}/> Personal details</button>
+              <button onClick={() => openAccount('addresses')} className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-bold hover:bg-cream"><Icon name="pin" size={17}/> Saved addresses</button>
+            </>}
             <button onClick={signOut} className="mt-1 min-h-11 w-full rounded-xl px-3 text-left text-sm font-bold hover:bg-cream">Sign out</button>
           </div>}
         </div>
@@ -212,37 +285,50 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
           {nav[role].map((item, i) => <button key={item.label} onClick={() => selectView(i)} aria-current={view === i ? 'page' : undefined} className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-sm leading-tight font-bold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-left ${view === i ? 'bg-teal text-white' : 'hover:bg-teal/7'}`}><Icon name={item.icon} size={18}/>{item.label}</button>)}
           <button onClick={() => { setProfile(!profile); profileButton.current?.focus(); window.scrollTo(0, 0) }} aria-expanded={profile} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-sm font-bold hover:bg-teal/7 lg:hidden"><Icon name="user" size={18}/>Profile</button>
         </nav>
-        <p className="mt-6 hidden px-3 text-sm text-forest/85 lg:block">Local marketplace<br/>Interactive demo</p>
+        <p className="mt-6 hidden px-3 text-sm text-forest/85 lg:block">Zenvego<br/>Neighbourhood market</p>
       </aside>
       <main className="min-w-0 p-4 sm:p-8 lg:col-span-10">
         <p role="status" className={voice && !modal ? 'mb-4 rounded-xl border border-teal/20 bg-white p-3 text-sm' : 'sr-only'}>{!modal ? voice : ''}</p>
         {role === 0 && view === 0 && <>
-          <section className="relative isolate mb-8 overflow-hidden rounded-[26px] bg-forest p-6 text-white sm:p-10 lg:p-12">
-            <Photo src="/harvest.webp" className="absolute inset-y-0 right-0 -z-20 h-full w-3/4 object-cover object-[center_78%]"/>
-            <div className="absolute inset-0 -z-10 bg-gradient-to-r from-forest via-forest/95 to-forest/15"/>
-            <span className="inline-flex items-center gap-2 rounded-full bg-leaf px-3 py-1.5 text-xs font-extrabold tracking-wider text-forest"><Icon name="leaf" size={15}/> FRESH IN YOUR NEIGHBOURHOOD</span>
-            <h1 className="mt-4 max-w-lg text-4xl leading-[1.07] font-extrabold tracking-[-0.05em] sm:text-5xl lg:text-6xl">A little closer.<br/>A lot fresher<span className="text-leaf">.</span></h1>
-            <p className="mt-3 max-w-[31ch] rounded-lg bg-forest/75 text-sm leading-relaxed sm:text-base">Shop from home growers around {location}. At your door in 30 minutes.</p>
+          <section className="mb-6 grid overflow-hidden rounded-xl border border-forest/15 bg-white sm:grid-cols-[1.4fr_1fr]">
+            <div className="p-5 sm:p-7 lg:p-9">
+              <p className="mb-3 flex items-center gap-2 text-sm font-extrabold tracking-[0.09em] text-teal uppercase"><span className="h-px w-6 bg-foliage"/> Zenvego market</p>
+              <h1 className="font-editorial text-[clamp(38px,5vw,72px)] leading-[.97] tracking-[-0.045em]">Shop your<br className="hidden sm:block"/> neighbourhood.</h1>
+              <p className="mt-3 max-w-[38ch] text-sm leading-relaxed sm:text-base">{location ? `Browsing around ${location.label}. Change location anytime.` : 'Find vegetables, fruit, plants and trees grown close to home.'}</p>
+              {!location && <button onClick={() => setModal('location')} className={`${primary} mt-4 rounded-md`}><Icon name="navigate" size={17}/> Set your location</button>}
+            </div>
+            <div className="relative hidden min-h-32 bg-forest sm:block"><Photo src="/market-photo.webp" className="absolute inset-0 h-full w-full object-cover object-[center_62%]"/></div>
           </section>
-          <SectionHeading kicker="THE LOCAL HARVEST" title={search ? 'Search results' : 'Fresh picks near you'}>{search && <button onClick={() => setSearch('')} className={secondary}>Clear search</button>}</SectionHeading>
-          {results.length === 0 && <p className={`${card} p-5`}>No produce matches “{search}”. Try another search.</p>}
+          <div className="mb-6 grid grid-cols-2 gap-2.5 xl:grid-cols-4" aria-label="Shop by category">
+            {categories.map((item, i) => <button onClick={() => setCategory(category === item.value ? 'all' : item.value)} key={item.value} aria-pressed={category === item.value} className={`flex min-h-[80px] min-w-0 items-center gap-1.5 rounded-lg border px-2 py-2.5 text-left sm:gap-3 sm:px-4 ${category === item.value ? 'border-teal bg-teal text-white' : 'border-forest/15 bg-white hover:border-teal'}`}>
+              <span className={`shrink-0 ${category === item.value ? 'text-white' : i === 1 ? 'text-forest' : 'text-teal'}`}><CategoryStamp category={item.value}/></span><span className="min-w-0"><strong className="block text-sm font-extrabold">{item.label}</strong><span className="hidden text-sm sm:block">{item.sample}</span></span>
+            </button>)}
+          </div>
+          <SectionHeading kicker={location?.point ? 'WITHIN ABOUT 10 KM' : location?.postcode ? `PICKUP PIN · ${location.postcode}` : 'THE LOCAL MARKET'} title={search ? 'Search results' : categories.find(item => item.value === category)?.label ?? 'Available near you'}>
+            {(search || category !== 'all') && <button onClick={() => { setSearch(''); setCategory('all'); setHeard('') }} className={secondary}>Clear filters</button>}
+          </SectionHeading>
+          {heard && <p className="mb-3 text-sm" role="status">Voice search: “{heard}”</p>}
+          {!location ? <div className={`${card} border-dashed p-5 text-sm sm:p-6`}><strong className="block text-base">Start with your location</strong><p className="mt-1">Use your device location, a saved address or a six-digit PIN code to see real listings.</p></div>
+            : marketLoading ? <p className={`${card} p-4 text-sm`} role="status">Looking for nearby listings…</p>
+            : marketError ? <div className={`${card} p-4 text-sm`}><p role="alert">{marketError}</p><button className={`${secondary} mt-2`} onClick={() => setRefresh(value => value + 1)}>Try again</button></div>
+            : results.length === 0 ? <div className={`${card} p-5 text-sm`} role="status"><strong className="block text-base">{items.length ? 'No results for these filters' : 'No listings in this area yet'}</strong><p className="mt-1">{items.length ? 'Try a different search or category.' : 'Try another address or check back when growers nearby have listed something.'}</p></div> : null}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
-            {results.map(item => <article key={item.id} className={`${card} min-w-0 overflow-hidden`}>
+            {location && !marketLoading && !marketError && results.map(item => <article key={item.id} className={`${card} min-w-0 overflow-hidden`}>
               {item.image ? <Photo src={item.image} alt={item.name} className="aspect-[1.24] w-full object-cover"/> : <div className="grid aspect-[1.24] place-items-center bg-teal/10 text-teal"><Icon name="leaf" size={34}/></div>}
-              <div className="p-3 sm:p-4"><span className="flex items-center gap-1 text-xs font-extrabold text-teal"><Icon name="pin" size={14}/>{item.distance} km away</span><h2 className="mt-2 text-sm leading-tight font-extrabold sm:text-base">{item.name}</h2><p className="mt-1 text-sm leading-tight text-forest/85">{item.grower}</p>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm"><strong className="text-base">₹{item.price}</strong> / {item.unit}</p><button onClick={() => quantity(item, 1)} disabled={(basket[item.id] || 0) >= item.stock} aria-label={`Add ${item.name} to cart`} className={`${primary} px-2.5`}><Icon name="plus" size={14}/>{item.stock === 0 ? 'Sold out' : basket[item.id] ? `Add (${basket[item.id]})` : 'Add'}</button></div>
+              <div className="p-3 sm:p-4"><span className="flex items-center gap-1 text-xs font-extrabold text-teal"><Icon name="pin" size={14}/>{item.distance === null ? 'In your PIN code' : item.distance < 1 ? 'Within 1 km' : `About ${Math.round(item.distance)} km away`}</span><h2 className="mt-2 text-sm leading-tight font-extrabold sm:text-base">{item.name}</h2><p className="mt-1 text-sm leading-tight text-forest/85">{item.grower}</p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm"><strong className="text-base">₹{item.price}</strong> / {item.unit}</p><button onClick={() => quantity(item, 1)} disabled={(basket[item.id]?.qty ?? 0) >= item.stock} aria-label={`Add ${item.name} to cart`} className={`${primary} px-2.5`}><Icon name="plus" size={14}/>{basket[item.id]?.qty ? `Add (${basket[item.id].qty})` : 'Add'}</button></div>
               </div>
             </article>)}
           </div>
         </>}
         {role === 0 && view === 1 && <>
           <SectionHeading kicker="FROM GARDEN TO DOOR" title="Live order tracking"/>
-          <div className="grid gap-4 lg:grid-cols-12"><div className="lg:col-span-8">{mapPanel}</div><aside className={`${card} p-5 lg:col-span-4`}><p className="text-sm font-bold text-teal">ORDER #{order.id}</p><h2 className="mt-2 text-xl font-extrabold">{status === 'Delivered' ? 'Your delivery is complete' : status === 'Rejected' ? 'Your order was declined' : 'Your fresh harvest'}</h2><p className="mt-2 text-sm">{order.items}</p><div className="my-4 border-t border-forest/15"/><p className="flex items-center gap-2 text-sm font-bold"><Icon name="pin"/> {location}, Hyderabad</p><p className="mt-3 flex items-center gap-2 text-sm"><Icon name="star" className="fill-harvest"/> 4.9 grower rating</p></aside></div>
+          <div className="grid gap-4 lg:grid-cols-12"><div className="lg:col-span-8">{mapPanel}</div><aside className={`${card} p-5 lg:col-span-4`}><p className="text-sm font-bold text-teal">DEMO ORDER #{order.id}</p><h2 className="mt-2 text-xl font-extrabold">{status === 'Delivered' ? 'Your delivery is complete' : status === 'Rejected' ? 'Your order was declined' : 'Your fresh harvest'}</h2><p className="mt-2 text-sm">{order.items}</p><div className="my-4 border-t border-forest/15"/><p className="flex items-center gap-2 text-sm font-bold"><Icon name="pin"/> {location?.label ?? 'No delivery location selected'}</p></aside></div>
         </>}
         {role === 0 && view === 2 && <>
           <SectionHeading kicker="YOUR NEIGHBOURHOOD FINDS" title="My cart"/>
           <div className={`${card} max-w-3xl p-4 sm:p-6`}>{count === 0 ? <div><p className="mb-4">Your basket is empty.</p><button onClick={() => selectView(0)} className={primary}>Explore the marketplace</button></div> : <>
-            {cartItems.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-forest/10 py-3"><div><p className="font-extrabold">{item.name}</p><p className="text-sm">₹{item.price} / {item.unit}</p></div><div className="flex items-center gap-2"><button className={`${secondary} w-11 px-0`} onClick={() => quantity(item, -1)} aria-label={`Remove one ${item.name}`}><Icon name="minus" size={16}/></button><span className="text-sm font-bold">{basket[item.id]}</span><button className={`${secondary} w-11 px-0`} disabled={basket[item.id] >= item.stock} onClick={() => quantity(item, 1)} aria-label={`Add one ${item.name}`}><Icon name="plus" size={16}/></button></div></div>)}
+            {cartItems.map(({ item, qty }) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-forest/10 py-3"><div><p className="font-extrabold">{item.name}</p><p className="text-sm">₹{item.price} / {item.unit}</p></div><div className="flex items-center gap-2"><button className={`${secondary} w-11 px-0`} onClick={() => quantity(item, -1)} aria-label={`Remove one ${item.name}`}><Icon name="minus" size={16}/></button><span className="text-sm font-bold">{qty}</span><button className={`${secondary} w-11 px-0`} disabled={qty >= item.stock} onClick={() => quantity(item, 1)} aria-label={`Add one ${item.name}`}><Icon name="plus" size={16}/></button></div></div>)}
             <p className="my-5 flex justify-between font-extrabold">Total <span>₹{total}</span></p><button onClick={checkout} className={primary}>Place demo order<Icon name="arrow"/></button>
           </>}</div>
         </>}
@@ -258,8 +344,9 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
               {status !== 'Delayed' && <button className="flex min-h-11 items-center gap-2 rounded-xl bg-harvest px-4 text-sm font-extrabold text-forest" onClick={() => updateOrder('Delayed')}><Icon name="clock" size={16}/> Delay</button>}
             </div>}
           </article>}
-          {view !== 2 ? <section className={`${card} p-4 sm:p-6`}><h2 className="text-xl font-extrabold">My Items</h2><p className="mt-1 mb-3 text-sm">{items.length} listings in your neighbourhood market</p>
-            {items.map(item => <div key={item.id} className="flex items-center gap-3 border-t border-forest/10 py-3">
+          {view !== 2 ? <section className={`${card} p-4 sm:p-6`}><h2 className="text-xl font-extrabold">My Items</h2><p className="mt-1 mb-3 text-sm">{marketLoading ? 'Loading your listings…' : marketError || (growerItems.length ? `${growerItems.length} listings in your neighbourhood market` : 'No listings yet. Add your first item to appear in nearby searches.')}</p>
+            {marketError && <button className={secondary} onClick={() => setRefresh(value => value + 1)}>Try again</button>}
+            {growerItems.map(item => <div key={item.id} className="flex items-center gap-3 border-t border-forest/10 py-3">
               {item.image ? <Photo src={item.image} className="size-12 shrink-0 rounded-lg object-cover"/> : <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-teal/10 text-teal"><Icon name="leaf"/></span>}
               <div className="min-w-0 flex-1"><p className="text-sm font-extrabold break-words">{item.name}</p><p className="text-sm">₹{item.price} / {item.unit}</p></div>
               <span className="shrink-0 rounded-full bg-leaf/25 px-2.5 py-1.5 text-xs font-extrabold">{item.stock} in stock</span>
@@ -274,11 +361,11 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
                 <section className={`${card} p-5`}><p className="text-xs font-extrabold tracking-widest text-teal">ORDER #{order.id} · {status.toUpperCase()}</p>
                   <div className="my-4 space-y-4">
                     <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-teal/10 text-teal"><Icon name="basket"/></span><div><p className="text-sm font-bold">Pickup · 0.8 km</p><p className="text-sm">Anita’s Terrace</p></div></div>
-                    <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-teal/10 text-teal"><Icon name="pin"/></span><div><p className="text-sm font-bold">Drop-off · 2.4 km</p><p className="text-sm">{location}, Hyderabad</p></div></div>
+                    <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-teal/10 text-teal"><Icon name="pin"/></span><div><p className="text-sm font-bold">Drop-off · 2.4 km</p><p className="text-sm">{location?.label ?? 'Example drop-off'}</p></div></div>
                   </div>
                   <button onClick={() => selectView(view === 1 ? 0 : 1)} className={primary}><Icon name="navigate" size={17}/>{view === 1 ? 'Back to delivery' : 'Navigate'}</button>
                 </section>
-                <section className={`${card} p-4`}><div className="flex items-center gap-3"><button aria-label="Start AI voice assistant" disabled={!canPickup} onClick={() => listen(text => { if (/picked\s*up/i.test(text)) updateOrder('Picked up'); else setVoice('Try saying “Picked up” or use the button below.') })} className="grid size-11 shrink-0 place-items-center rounded-full bg-leaf text-forest disabled:opacity-55"><Icon name="mic"/></button><div><p className="text-sm font-extrabold">AI Assistant</p><p className="text-sm">{canPickup ? 'Say “Picked up” when you collect' : !online ? 'Go online to update your delivery.' : 'Delivery status: ' + status}</p></div></div>{canPickup && <button onClick={() => updateOrder('Picked up')} className={`${secondary} mt-3`}>Mark picked up</button>}</section>
+                <section className={`${card} p-4`}><div className="flex items-center gap-3"><button aria-label={listening ? 'Stop microphone' : 'Start voice assistant'} disabled={!canPickup} aria-pressed={listening} onClick={() => listen(text => { if (/^picked\s*up[.!]?$/i.test(text.trim())) setVoice('Heard “Picked up”. Confirm with the button below.'); else setVoice('Try saying “Picked up” or use the button below.') })} className="grid size-11 shrink-0 place-items-center rounded-full bg-leaf text-forest disabled:opacity-55"><Icon name="mic"/></button><div><p className="text-sm font-extrabold">Voice assistant</p><p className="text-sm">{canPickup ? 'Say “Picked up” when you collect' : !online ? 'Go online to update your delivery.' : 'Delivery status: ' + status}</p></div></div>{canPickup && <button onClick={() => { cancel(); updateOrder('Picked up') }} className={`${secondary} mt-3`}>Mark picked up</button>}</section>
               </div>
               <div className="space-y-4 lg:col-span-7">{mapPanel}<div className={`${card} p-4`}>
                 <label htmlFor="delivery-swipe" className="block text-sm font-extrabold">Swipe to Mark Delivered</label>
@@ -289,11 +376,23 @@ export function Dashboard({ role, allowed, changeRole, signOut }: { role: number
         </>}
       </main>
     </div>
-    {modal === 'location' && <Modal title="Delivery location" onClose={() => setModal(null)}><p className="mb-3 text-sm">Choose a neighbourhood in Hyderabad.</p>{['Jubilee Hills', 'Banjara Hills', 'Madhapur'].map(place => <button key={place} onClick={() => { setLocation(place); setModal(null) }} className={`${place === location ? primary : secondary} mb-2 w-full justify-start`}><Icon name="pin" size={18}/>{place}{place === location && <Icon name="check" className="ml-auto" size={17}/>}</button>)}</Modal>}
-    {modal === 'produce' && <Modal title="Add Produce · Photo or Voice" onClose={() => { setModal(null); setVoice('') }}>
+    {modal === 'location' && <Modal title="Where are you shopping?" onClose={() => setModal(null)}><AddressPicker addresses={account?.addresses ?? []} onUse={useLocation} onAdd={() => openAccount('add')}/></Modal>}
+    {modal === 'account' && <Modal key={accountTab} title="Your account" onClose={() => setModal(null)}>
+      {account ? <CustomerSettings account={account} update={setAccount} startAt={accountTab} onUse={useLocation}/> : <div role="status" className="text-sm">{accountError || 'Loading your account…'}{accountError && <button onClick={() => { setAccountError(''); setRefresh(value => value + 1) }} className={`${secondary} mt-3`}>Try again</button>}</div>}
+    </Modal>}
+    {modal === 'voice' && <Modal title="Search by voice" onClose={closeVoice}>
+      <form onSubmit={e => { e.preventDefault(); applyVoice() }} className="space-y-4">
+        <p className="text-sm leading-relaxed">Say a product or category, like “mango” or “plants”. You can edit what we hear before searching.</p>
+        <label className="block text-sm font-bold">Speaking language<select value={language} disabled={listening} onChange={e => setLanguage(e.target.value)} className="mt-1 block min-h-11 w-full rounded-md border border-forest/30 px-3 text-base">{voiceLanguages.map(([locale, label]) => <option key={locale} value={locale}>{label}</option>)}</select></label>
+        <button type="button" aria-pressed={listening} onClick={() => listen(setVoiceDraft)} className={`${secondary} w-full`}><Icon name="mic"/>{listening ? 'Stop listening' : 'Start microphone'}</button>
+        {!!voice && <p role="status" className="rounded-md bg-cream p-3 text-sm">{voice}</p>}
+        <label className="block text-sm font-bold">Search phrase<input value={voiceDraft} onChange={e => setVoiceDraft(e.target.value)} placeholder="Say or type what you’re looking for" className="mt-1 block min-h-11 w-full rounded-md border border-forest/30 px-3 text-base"/></label>
+        <button className={primary} disabled={!voiceDraft.trim()}>Search market</button>
+      </form>
+    </Modal>}
+    {modal === 'produce' && <Modal title="Add a market listing" onClose={() => { setModal(null); cancel() }}>
       {voice && <p role="status" className="mb-2 text-sm">{voice}</p>}
-      <ProduceForm listen={listen} onAdd={item => { setItems(prev => [...prev, item]); setModal(null); selectView(1) }} onClose={() => { setModal(null); setVoice('') }}/>
+      <ProduceForm listen={listen} onAdd={item => { setGrowerItems(prev => [item, ...prev]); setModal(null); selectView(1) }} onClose={() => { setModal(null); cancel() }}/>
     </Modal>}
   </div>
 }
-

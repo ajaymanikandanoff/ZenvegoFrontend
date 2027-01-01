@@ -14,10 +14,13 @@ export const Users: CollectionConfig = {
     admin: () => false,
     create: ({ req }) => req.user?.collection === 'admins' || (!req.user && req.context?.customerSignup === true),
     read: ownAccount,
-    update: ownAccount,
+    update: (args) => args.req.user?.collection === 'admins' || args.req.context?.accountForm === true && ownAccount(args),
     delete: isAdmin,
   },
-  fields: [{
+  fields: [
+    { name: 'name', type: 'text', maxLength: 100 },
+    { name: 'phone', type: 'text', maxLength: 16 },
+    {
     name: 'roles',
     type: 'select',
     hasMany: true,
@@ -35,5 +38,6 @@ export const Users: CollectionConfig = {
     hooks: {
       beforeValidate: [({ value, operation, req }) => operation === 'create' && req.user?.collection !== 'admins' ? ['customer'] : value],
     },
-  }],
+    },
+  ],
 }

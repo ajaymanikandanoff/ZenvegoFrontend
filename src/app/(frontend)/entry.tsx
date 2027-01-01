@@ -155,7 +155,7 @@ export function Entry({ portal }: { portal: Portal }) {
       </section>
     </div>
     <footer className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 pb-4 text-sm font-semibold sm:px-10 lg:px-16 lg:pb-6">
-      <span>Zenvego · Hyderabad</span><span>Market photography: Unsplash</span>
+      <span>Zenvego · Your neighbourhood market</span><span>Market photography: Unsplash</span>
     </footer>
   </main>
 }

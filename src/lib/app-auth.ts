@@ -6,8 +6,7 @@ import config from '@payload-config'
 const cookieName = 'app-session'
 
 export function createAppAuth(collection: 'users') {
-  async function currentUser() {
-    const token = (await cookies()).get(cookieName)?.value
+  async function userFromToken(token?: string) {
     if (!token) return null
     const payload = await getPayload({ config })
     // Validate only the dedicated app cookie with Payload's local strategy,
@@ -18,6 +17,10 @@ export function createAppAuth(collection: 'users') {
       headers: new Headers({ Authorization: `JWT ${token}`, DisableAutologin: 'true' }),
     })
     return user?.collection === collection ? user : null
+  }
+
+  async function currentUser() {
+    return userFromToken((await cookies()).get(cookieName)?.value)
   }
 
   async function login(email: string, password: string) {
@@ -34,17 +37,21 @@ export function createAppAuth(collection: 'users') {
     })
   }
 
-  async function logout(secure: boolean) {
-    const user = await currentUser()
+  async function revokeSession(token?: string) {
+    const user = await userFromToken(token)
     if (user) {
       const payload = await getPayload({ config })
       const req = await createPayloadRequest({ user, payload })
       await logoutOperation({ collection: payload.collections[collection], req })
     }
+  }
+
+  async function logout(secure: boolean) {
+    await revokeSession((await cookies()).get(cookieName)?.value)
     await storeSession('', 1, secure)
   }
 
-  return { currentUser, login, storeSession, logout }
+  return { currentUser, login, storeSession, logout, revokeSession }
 }
 
 export const appAuth = createAppAuth('users')
