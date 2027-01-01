@@ -35,7 +35,8 @@ export function DishDiscovery({ add }: { add: (lines: ShoppingLine[]) => void })
 
   function select(page: Article) {
     setSelected(page.pageid)
-    setPicks(produce.filter((name) => new RegExp(`\\b(?:${name}s?|${alternate[name] ?? name})\\b`, 'i').test(page.extract)))
+    const description = page.extract.split(/(?<=[.!?])\s+/u).slice(0, 2).join(' ')
+    setPicks(produce.filter((name) => new RegExp(`\\b(?:${name}s?|${alternate[name] ?? name})\\b`, 'i').test(description)))
   }
   async function lookup(input: string) {
     const query = input.trim().slice(0, 90)
@@ -50,7 +51,7 @@ export function DishDiscovery({ add }: { add: (lines: ShoppingLine[]) => void })
       const params = new URLSearchParams({
         origin: '*', action: 'query', generator: 'search', gsrsearch: query, gsrnamespace: '0',
         gsrlimit: '5', prop: 'extracts|pageimages', exintro: '1', explaintext: '1', exlimit: '5',
-        piprop: 'thumbnail', pithumbsize: '700', format: 'json', formatversion: '2',
+        piprop: 'thumbnail', pithumbsize: '640', format: 'json', formatversion: '2',
       })
       const response = await fetch(`https://${language}.wikipedia.org/w/api.php?${params}`, { signal, credentials: 'omit' })
       if (!response.ok) throw new Error()
@@ -72,9 +73,11 @@ export function DishDiscovery({ add }: { add: (lines: ShoppingLine[]) => void })
   const article = results.find((page) => page.pageid === selected)
   const image = photoUrl(article?.thumbnail?.source)
   const source = article && `https://${edition}.wikipedia.org/?curid=${article.pageid}`
+  const excerpt = article?.extract.trim() ?? ''
+  const summary = excerpt.length > 550 ? `${excerpt.slice(0, 550).replace(/\s+\S*$/, '')}…` : excerpt
   return <div className="mt-6 rounded-3xl bg-cream p-4 text-forest sm:p-6">
-    <h3 className="font-editorial text-2xl font-semibold">Find any dish</h3>
-    <p className="mt-1 text-sm">Search Wikipedia for a dish, its photo and produce mentioned in the article. This isn’t a measured recipe.</p>
+    <h3 className="font-editorial text-2xl font-semibold">Look up a dish</h3>
+    <p className="mt-1 text-sm">Find a photo and a short read on Wikipedia, then see what fresh produce to look for.</p>
     <form className="mt-4 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void lookup(term) }}>
       <input aria-label="Dish name" className={`${fieldStyle} flex-1 basis-40`} value={term} onChange={(event) => setTerm(event.target.value)} maxLength={90} placeholder="Try palak paneer or अवियल" required />
       <button className={solid} disabled={!term.trim()}><Icon name="search" size={17}/>Find dish</button>
@@ -89,15 +92,19 @@ export function DishDiscovery({ add }: { add: (lines: ShoppingLine[]) => void })
           {results.map((page) => <option key={page.pageid} value={page.pageid}>{page.title}</option>)}
         </select>
       </label>}
-      <div className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-leaf/15 text-teal">
-        {image && failed !== image ? <Image src={image} alt={article.title} fill unoptimized sizes="(max-width: 768px) 90vw, 40vw" className="object-contain" onError={() => setFailed(image)}/> : <span className="flex items-center gap-2 text-sm font-bold"><Icon name="bowl"/>No source photo available</span>}
+      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-2xl bg-leaf/15 p-4 text-center text-teal">
+          {image && failed !== image ? <Image src={image} alt={article.title} fill unoptimized loading="eager" sizes="(max-width: 768px) 90vw, 40vw" className="object-contain" onError={() => setFailed(image)}/> : <span className="flex items-center gap-2 text-sm font-bold"><Icon name="bowl"/>{image ? 'Photo couldn’t load' : 'No photo in this article'}</span>}
+        </div>
+        <div className="min-w-0 space-y-3">
+          <h4 lang={edition} className="font-editorial text-2xl font-semibold wrap-anywhere">{article.title}</h4>
+          <p lang={edition} className="text-sm leading-relaxed wrap-anywhere">{summary}</p>
+          <a href={source} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal underline">Read on Wikipedia <Icon name="upRight" size={15}/></a>
+          {picks.length > 0 && <div className="flex flex-wrap gap-2">{picks.map((name) => <span className="rounded-full bg-leaf/15 px-3 py-1 text-sm font-bold" key={name}>{name}</span>)}</div>}
+          <p className="text-sm">{picks.length ? 'Produce mentioned in the article. Check your recipe for quantities.' : 'Try a full recipe for the ingredient list.'}</p>
+          {picks.length > 0 && <button className={light} onClick={() => add(picks.map((name) => ({ name, amount: '', done: false })))}>Add produce to my list</button>}
+        </div>
       </div>
-      <h4 lang={edition} className="text-lg font-extrabold">{article.title}</h4>
-      <p lang={edition} className="text-sm leading-relaxed wrap-anywhere">{article.extract.trim().slice(0, 550).replace(/\s+\S*$/, '')}…</p>
-      <a href={source} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal underline">Wikipedia article &amp; photo credits <Icon name="upRight" size={15}/></a>
-      {picks.length > 0 && <div className="flex flex-wrap gap-2">{picks.map((name) => <span className="rounded-full bg-leaf/15 px-3 py-1 text-sm font-bold" key={name}>{name}</span>)}</div>}
-      <p className="text-sm">{picks.length ? 'These produce names appear in the article; confirm what your recipe needs.' : 'No produce names could be matched reliably. Check the source for ingredients.'}</p>
-      {picks.length > 0 && <button className={light} onClick={() => add(picks.map((name) => ({ name, amount: '', done: false })))}>Add suggested produce to list</button>}
     </div>}
     {searched && !busy && <a className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal underline" href={`https://duckduckgo.com/?q=${encodeURIComponent(`${searched} recipe ingredients`)}`} target="_blank" rel="noreferrer">Find full recipes on DuckDuckGo <Icon name="upRight" size={15}/></a>}
   </div>
