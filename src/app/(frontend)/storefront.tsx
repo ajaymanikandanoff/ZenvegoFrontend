@@ -42,14 +42,6 @@ function PartnerLinks() {
         Delivery Partner
         <Icon className="ml-auto" name="upRight" size={16} />
       </Link>
-      <Link
-        href="/admin-console"
-        className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-bold hover:bg-leaf/10"
-      >
-        <Icon name="lock" className="text-teal" />
-        Admin Panel
-        <Icon className="ml-auto" name="upRight" size={16} />
-      </Link>
     </div>
   )
 }
@@ -559,10 +551,6 @@ export function ShopFooter({ actions }: { actions: ShopActions }) {
           </Link>
           <Link className={linkStyle} href="/delivery">
             Delivery Partner
-            <Icon name="upRight" size={14} />
-          </Link>
-          <Link className={linkStyle} href="/admin-console">
-            Admin Panel
             <Icon name="upRight" size={14} />
           </Link>
         </div>

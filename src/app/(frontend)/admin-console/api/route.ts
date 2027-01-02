@@ -3,7 +3,7 @@ import config from '@payload-config'
 import { appAuth, currentAdminUser, storeAdminSession } from '@/lib/app-auth'
 import { ensureSeeded } from '@/lib/db/bootstrap'
 import { getAllPartnerStates } from '@/lib/db/delivery-db'
-import { getAllOrdersForAdmin, resolveOrderIssue } from '@/lib/db/orders-db'
+import { getAllOrdersForAdmin, resolveOrderIssue, updateOrderStatus } from '@/lib/db/orders-db'
 import { getDeliveryPricingConfig, saveDeliveryPricingConfig } from '@/lib/db/pricing-db'
 import { getPlatformSettings, savePlatformSettings } from '@/lib/db/settings-db'
 import { calculateAge, getDlExpiryStatus, maskAadhaar, type DeliveryPricingConfig } from '@/lib/local-market'
@@ -24,13 +24,28 @@ export async function GET() {
     }
 
     const payload = await getPayload({ config })
-    const [pricing, settings, usersRes, orders, partnerStates] = await Promise.all([
+    const [pricing, settings, usersRes, orders, partnerStates, listingsRes] = await Promise.all([
       getDeliveryPricingConfig(),
       getPlatformSettings(),
       payload.find({ collection: 'users', limit: 200, sort: '-createdAt', overrideAccess: true }),
       getAllOrdersForAdmin(),
       getAllPartnerStates(),
+      payload.find({ collection: 'market-listings', limit: 200, sort: '-createdAt', overrideAccess: true }),
     ])
+
+    const listings = listingsRes.docs.map((item) => ({
+      id: String(item.id),
+      ownerId: typeof item.owner === 'object' && item.owner ? String(item.owner.id) : String(item.owner),
+      ownerEmail: typeof item.owner === 'object' && item.owner && 'email' in item.owner ? String(item.owner.email) : '',
+      name: String(item.name),
+      grower: String(item.grower),
+      category: String(item.category),
+      unit: String(item.unit),
+      price: Number(item.price),
+      stock: Number(item.stock),
+      postcode: String(item.postcode),
+      createdAt: String(item.createdAt),
+    }))
 
     const partnerStateMap = new Map(partnerStates.map((p) => [p.partnerId, p]))
     const users = usersRes.docs.map((u) => {
@@ -98,6 +113,7 @@ export async function GET() {
       users,
       orders,
       partnerStates,
+      listings,
       slaAlerts,
     })
   } catch {
@@ -257,6 +273,99 @@ export async function POST(request: Request) {
       return response({
         ok: true,
         redirectTo: targetRole === 'customer' ? '/' : `/${targetRole}`,
+      })
+    }
+
+    if (body.action === 'impersonate-user') {
+      const userId = String(body.userId ?? '')
+      if (!userId) return response({ error: 'User ID required.' }, 400)
+      const targetUser = await payload.findByID({
+        collection: 'users',
+        id: userId,
+        overrideAccess: true,
+      })
+      if (!targetUser) return response({ error: 'User not found.' }, 404)
+      await appAuth.issueSessionForUser(targetUser, secureCookie(request))
+      const requestedRole = typeof body.role === 'string' ? body.role : ''
+      const chosenRole =
+        requestedRole && targetUser.roles.includes(requestedRole as 'customer' | 'grower' | 'delivery')
+          ? requestedRole
+          : targetUser.roles.includes('grower')
+            ? 'grower'
+            : targetUser.roles.includes('delivery')
+              ? 'delivery'
+              : 'customer'
+      return response({
+        ok: true,
+        redirectTo: chosenRole === 'customer' ? '/' : `/${chosenRole}`,
+      })
+    }
+
+    if (body.action === 'delete-user') {
+      const userId = String(body.userId ?? '')
+      if (!userId) return response({ error: 'User ID required.' }, 400)
+      await payload.delete({
+        collection: 'users',
+        id: userId,
+        overrideAccess: true,
+      })
+      return response({ deleted: true, userId })
+    }
+
+    if (body.action === 'admin-order-control') {
+      const orderId = Number(body.orderId)
+      const status = String(body.status ?? '')
+      const allowedStatuses = ['New order', 'Accepted', 'Picked up', 'Delivered', 'Delayed'] as const
+      if (!Number.isInteger(orderId) || orderId <= 0 || !allowedStatuses.includes(status as (typeof allowedStatuses)[number])) {
+        return response({ error: 'Valid order ID and status required.' }, 400)
+      }
+      const deliveryPartnerId =
+        body.deliveryPartnerId === null || body.deliveryPartnerId === ''
+          ? undefined
+          : typeof body.deliveryPartnerId === 'string'
+            ? body.deliveryPartnerId
+            : undefined
+      const order = await updateOrderStatus({
+        orderId,
+        status: status as (typeof allowedStatuses)[number],
+        actorRole: 'admin',
+        deliveryPartnerId,
+        extraQuoteStatus: body.approveQuote === true ? 'approved' : undefined,
+        note: `Super-Admin override (${admin.email})`,
+      })
+      return response({ order })
+    }
+
+    if (body.action === 'admin-listing-control') {
+      const listingId = String(body.listingId ?? '')
+      if (!listingId) return response({ error: 'Listing ID required.' }, 400)
+      if (body.op === 'delete') {
+        await payload.delete({
+          collection: 'market-listings',
+          id: listingId,
+          overrideAccess: true,
+        })
+        return response({ deleted: true, listingId })
+      }
+      const data: { price?: number; stock?: number } = {}
+      if (typeof body.price === 'number' && Number.isFinite(body.price) && body.price >= 1) {
+        data.price = Math.round(body.price)
+      }
+      if (typeof body.stock === 'number' && Number.isFinite(body.stock) && body.stock >= 0) {
+        data.stock = Math.round(body.stock)
+      }
+      const updated = await payload.update({
+        collection: 'market-listings',
+        id: listingId,
+        data,
+        overrideAccess: true,
+      })
+      return response({
+        listing: {
+          id: String(updated.id),
+          price: Number(updated.price),
+          stock: Number(updated.stock),
+        },
       })
     }
 

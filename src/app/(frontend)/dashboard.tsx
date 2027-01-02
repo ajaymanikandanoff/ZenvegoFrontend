@@ -1125,10 +1125,6 @@ function PartnerDashboard({
       {panel === 'profile' && (
         <Modal title={roles[access.role].name} onClose={close}>
           <RoleSwitcher access={access} />
-          <Link href="/admin-console" className={`${secondary} mb-3 w-full`}>
-            <Icon name="lock" size={17} />
-            Open Admin Panel
-          </Link>
           <button className={`${secondary} w-full`} onClick={access.signOut}>
             <Icon name="logout" size={18} />
             Sign out

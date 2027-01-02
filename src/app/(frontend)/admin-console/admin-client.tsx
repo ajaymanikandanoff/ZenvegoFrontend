@@ -42,6 +42,20 @@ type AdminUser = {
   createdAt: string
 }
 
+type AdminListing = {
+  id: string
+  ownerId: string
+  ownerEmail: string
+  name: string
+  grower: string
+  category: string
+  unit: string
+  price: number
+  stock: number
+  postcode: string
+  createdAt: string
+}
+
 type AdminSettings = {
   brandDomain: string
   supportEmail: string
@@ -90,7 +104,7 @@ export function AdminConsoleClient() {
   const [loading, setLoading] = useState(true)
   const [authenticated, setAuthenticated] = useState(false)
   const [adminEmail, setAdminEmail] = useState('')
-  const [tab, setTab] = useState<'pricing' | 'fleet' | 'users' | 'integrations'>('pricing')
+  const [tab, setTab] = useState<'pricing' | 'fleet' | 'listings' | 'users' | 'integrations'>('pricing')
   const [pricing, setPricing] = useState<DeliveryPricingConfig>({
     adminFixedLimitKm: 15,
     maxRangeKm: 50,
@@ -110,6 +124,7 @@ export function AdminConsoleClient() {
   const [googleSecretDraft, setGoogleSecretDraft] = useState('')
   const [users, setUsers] = useState<AdminUser[]>([])
   const [orders, setOrders] = useState<MarketOrder[]>([])
+  const [listings, setListings] = useState<AdminListing[]>([])
   const [slaAlerts, setSlaAlerts] = useState<{ orderId: number; type: string; ageMins: number; reason: string }[]>([])
   const [simKm, setSimKm] = useState(5)
   const [notice, setNotice] = useState('')
@@ -130,6 +145,7 @@ export function AdminConsoleClient() {
         setSettings(data.settings)
         setUsers(data.users ?? [])
         setOrders(data.orders ?? [])
+        setListings(data.listings ?? [])
         setSlaAlerts(data.slaAlerts ?? [])
       }
     } catch {
@@ -267,6 +283,103 @@ export function AdminConsoleClient() {
     const data = await res.json()
     if (res.ok && data.redirectTo) {
       window.location.href = data.redirectTo
+    }
+  }
+
+  async function impersonateUser(user: AdminUser) {
+    setBusy(true)
+    try {
+      const role = user.roles.includes('grower')
+        ? 'grower'
+        : user.roles.includes('delivery')
+          ? 'delivery'
+          : 'customer'
+      const res = await fetch('/admin-console/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'impersonate-user', userId: user.id, role }),
+      })
+      const data = await res.json()
+      if (res.ok && data.redirectTo) {
+        window.location.href = data.redirectTo
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteUserAccount(user: AdminUser) {
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      const res = await fetch('/admin-console/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete-user', userId: user.id }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      setUsers((prev) => prev.filter((u) => u.id !== user.id))
+      setNotice(`Removed user account ${user.email}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete user.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function overrideOrder(
+    orderId: number,
+    status: MarketOrder['status'],
+    deliveryPartnerId?: string,
+  ) {
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      const res = await fetch('/admin-console/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'admin-order-control',
+          orderId,
+          status,
+          ...(deliveryPartnerId !== undefined ? { deliveryPartnerId } : {}),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      setNotice(`Order #${orderId} updated to ${status}.`)
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update order.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function updateListing(
+    listingId: string,
+    payload: { op?: 'delete'; price?: number; stock?: number },
+  ) {
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      const res = await fetch('/admin-console/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'admin-listing-control', listingId, ...payload }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      setNotice(payload.op === 'delete' ? `Listing #${listingId} removed.` : `Listing #${listingId} updated.`)
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update listing.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -433,7 +546,8 @@ export function AdminConsoleClient() {
           {([
             ['pricing', 'Distance Pricing (1–30 km)'],
             ['fleet', 'Live Fleet & Orders'],
-            ['users', 'Sellers, Riders & Users'],
+            ['listings', `Catalog & Listings (${listings.length})`],
+            ['users', `Sellers, Riders & Users (${users.length})`],
             ['integrations', 'Google Maps & OAuth (zenvego.in)'],
           ] as const).map(([key, label]) => (
             <button
@@ -790,29 +904,142 @@ export function AdminConsoleClient() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-forest/15 text-xs uppercase text-forest/70">
-                    <th className="py-2">Order</th>
-                    <th className="py-2">Items</th>
+                    <th className="py-2">Order &amp; OTP</th>
+                    <th className="py-2">Items &amp; Route</th>
                     <th className="py-2">Distance</th>
-                    <th className="py-2">Delivery Fee</th>
-                    <th className="py-2">Partner Payout</th>
-                    <th className="py-2">Status</th>
+                    <th className="py-2">Fee / Payout</th>
+                    <th className="py-2">Partner</th>
+                    <th className="py-2">God-Mode Status Override</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-forest/10">
                   {orders.map((o) => (
                     <tr key={o.id}>
-                      <td className="py-3 font-bold">#{o.id}</td>
-                      <td className="py-3">{o.items}<br /><span className="text-xs text-forest/70">{o.growerName} → {o.dropoffLabel}</span></td>
+                      <td className="py-3">
+                        <strong>#{o.id}</strong>
+                        <p className="text-[11px] font-bold text-teal">
+                          OTP {o.deliveryOtp || '—'} · Pickup {o.pickupOtp || '—'}
+                        </p>
+                      </td>
+                      <td className="py-3">
+                        {o.items} ({money(o.total)})
+                        <br />
+                        <span className="text-xs text-forest/70">
+                          {o.growerName} → {o.customerName || 'Customer'} · {o.dropoffLabel}
+                        </span>
+                        {o.reviewComment && (
+                          <p className="text-xs text-teal">★ {o.customerRating ?? '—'}: “{o.reviewComment}”</p>
+                        )}
+                      </td>
                       <td className="py-3">{o.dropoffDistanceKm} km</td>
-                      <td className="py-3">{money(o.deliveryFee)}</td>
-                      <td className="py-3 font-bold text-teal">{money(o.partnerPayout)}</td>
-                      <td className="py-3 font-bold">{o.status}</td>
+                      <td className="py-3">
+                        {money(o.deliveryFee)}
+                        <br />
+                        <span className="font-bold text-teal">Payout {money(o.partnerPayout)}</span>
+                      </td>
+                      <td className="py-3">
+                        <select
+                          aria-label={`Assign partner for order #${o.id}`}
+                          value={o.deliveryPartnerId ?? ''}
+                          onChange={(e) => void overrideOrder(o.id, o.status, e.target.value)}
+                          className="rounded-lg border border-forest/20 bg-white px-2 py-1 text-xs font-semibold"
+                        >
+                          <option value="">Unassigned</option>
+                          {riders.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name || r.email} ({r.vehicleType || 'Rider'})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3">
+                        <select
+                          aria-label={`Force status for order #${o.id}`}
+                          value={o.status}
+                          onChange={(e) =>
+                            void overrideOrder(o.id, e.target.value as MarketOrder['status'])
+                          }
+                          className="rounded-lg border border-teal/30 bg-white px-2 py-1 text-xs font-bold text-forest"
+                        >
+                          {(['New order', 'Accepted', 'Picked up', 'Delivered', 'Delayed'] as const).map(
+                            (st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </section>
           </div>
+        )}
+
+        {tab === 'listings' && (
+          <section className="overflow-x-auto rounded-3xl border border-forest/10 bg-white p-6">
+            <h2 className="mb-4 font-editorial text-2xl font-semibold">
+              All Marketplace Produce &amp; Tree Listings ({listings.length})
+            </h2>
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-forest/15 text-xs uppercase text-forest/70">
+                  <th className="py-2">Produce / Tree</th>
+                  <th className="py-2">Grower &amp; PIN</th>
+                  <th className="py-2">Category &amp; Unit</th>
+                  <th className="py-2">Price</th>
+                  <th className="py-2">Stock</th>
+                  <th className="py-2">Admin Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-forest/10">
+                {listings.map((item) => (
+                  <tr key={item.id}>
+                    <td className="py-3 font-bold">{item.name}</td>
+                    <td className="py-3 text-xs">
+                      <strong>{item.grower}</strong> · PIN {item.postcode}
+                      {item.ownerEmail && <p className="text-forest/70">{item.ownerEmail}</p>}
+                    </td>
+                    <td className="py-3 text-xs uppercase">
+                      {item.category} · / {item.unit}
+                    </td>
+                    <td className="py-3 font-bold">{money(item.price)}</td>
+                    <td className="py-3 font-bold text-teal">{item.stock}</td>
+                    <td className="py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void updateListing(item.id, { stock: item.stock + 5 })}
+                          className="rounded bg-teal px-2.5 py-1 text-xs font-bold text-white"
+                        >
+                          +5 Stock
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void updateListing(item.id, { stock: 0 })}
+                          className="rounded border border-forest/20 px-2.5 py-1 text-xs font-bold"
+                        >
+                          Pause (0)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void updateListing(item.id, { op: 'delete' })}
+                          className="rounded bg-harvest/15 px-2.5 py-1 text-xs font-bold text-forest"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
 
         {tab === 'users' && (
@@ -905,6 +1132,26 @@ export function AdminConsoleClient() {
                           <button type="button" onClick={() => void verifyKyc(u, 'rejected')} className="rounded border border-forest/25 px-2 py-0.5 text-[11px] font-bold">Reject</button>
                         </div>
                       )}
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void impersonateUser(u)}
+                          className="rounded border border-teal/35 bg-white px-2.5 py-0.5 text-[11px] font-bold text-teal hover:bg-teal/5"
+                        >
+                          Enter Account ↗
+                        </button>
+                        {u.email !== 'partner@zenvego.local' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void deleteUserAccount(u)}
+                            className="rounded bg-harvest/15 px-2.5 py-0.5 text-[11px] font-bold text-forest hover:bg-harvest/25"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

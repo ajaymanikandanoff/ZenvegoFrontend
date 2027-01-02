@@ -2,6 +2,7 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
@@ -14,7 +15,7 @@ import {
 import type { AddressProofType, Point, VehicleType } from '@/lib/local-market'
 import { useDeviceLocation } from './customer-tools'
 import { Dashboard } from './dashboard'
-import { Brand, Icon, Modal, light, linkStyle, solid } from './market-ui'
+import { Brand, Icon, light, linkStyle, solid } from './market-ui'
 
 const portals = {
   customer: { name: 'Customer', href: '/', icon: 'basket' },
@@ -28,7 +29,7 @@ const languages = {
   en: {
     nativeName: 'English',
     welcome: 'Welcome back',
-    signInSubtitle: 'Sign in to manage your partner account.',
+    signInSubtitle: 'Sign in to manage your Zenvego account.',
     signIn: 'Sign in',
     email: 'Email address',
     password: 'Password',
@@ -128,9 +129,18 @@ function readRoles(value: unknown): Portal[] {
   return Array.isArray(value) ? roleOrder.filter((role) => value.includes(role)) : []
 }
 
-export function Entry({ portal }: { portal: Portal }) {
+export function Entry({
+  portal,
+  isAuthPage = false,
+  initialSignup = false,
+}: {
+  portal: Portal
+  isAuthPage?: boolean
+  initialSignup?: boolean
+}) {
+  const router = useRouter()
   const [language, setLanguage] = useState<Language>('en')
-  const [signup, setSignup] = useState(false)
+  const [signup, setSignup] = useState(initialSignup)
   const [step, setStep] = useState<1 | 2>(1)
   const backButton = useRef<HTMLButtonElement>(null)
   const [shown, setShown] = useState(false)
@@ -138,7 +148,6 @@ export function Entry({ portal }: { portal: Portal }) {
   const [error, setError] = useState('')
   const [roles, setRoles] = useState<Portal[]>([])
   const [active, setActive] = useState<Portal>(portal)
-  const [loginOpen, setLoginOpen] = useState(false)
   const [visit, setVisit] = useState(0)
 
   // Step 1 & login controlled values (preserved across Back / Next)
@@ -184,10 +193,13 @@ export function Entry({ portal }: { portal: Portal }) {
         const granted = readRoles(result.roles)
         setRoles(granted)
         setActive(portal)
+        if (isAuthPage && granted.includes(portal)) {
+          router.replace('/')
+        }
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [portal])
+  }, [portal, isAuthPage, router])
 
   function switchMode(create: boolean) {
     setSignup(create)
@@ -281,8 +293,11 @@ export function Entry({ portal }: { portal: Portal }) {
       }
       setActive(portal)
       setRoles(granted)
-      setLoginOpen(false)
       setShown(false)
+      if (isAuthPage && isCustomer) {
+        router.replace('/')
+        return
+      }
       if (!isCustomer) window.scrollTo(0, 0)
     } catch {
       setError('Could not connect. Please try again.')
@@ -302,7 +317,6 @@ export function Entry({ portal }: { portal: Portal }) {
       setRoles([])
       setVisit((value) => value + 1)
       setError('')
-      setLoginOpen(false)
       setActive(portal)
       setStep(1)
       setSignup(false)
@@ -341,16 +355,13 @@ export function Entry({ portal }: { portal: Portal }) {
             </span>
           )}
         </p>
-        {isCustomer && languagePicker}
       </div>
 
-      {!isCustomer && (
-        <h1 className="mt-3 font-editorial text-[40px] leading-[1.06] font-semibold tracking-[-.04em] lg:text-[48px]">
-          {heading}
-        </h1>
-      )}
+      <h1 className="mt-3 font-editorial text-[40px] leading-[1.06] font-semibold tracking-[-.04em] lg:text-[48px]">
+        {heading}
+      </h1>
 
-      {!signup && !isCustomer && (
+      {!signup && (
         <p className="mt-2.5 text-sm leading-relaxed text-forest/70">{t.signInSubtitle}</p>
       )}
 
@@ -807,7 +818,7 @@ export function Entry({ portal }: { portal: Portal }) {
     </div>
   )
 
-  if (isCustomer || roles.includes(active))
+  if ((isCustomer && !isAuthPage) || roles.includes(active))
     return (
       <>
         {error && roles.includes(active) && (
@@ -828,22 +839,9 @@ export function Entry({ portal }: { portal: Portal }) {
           }}
           signOut={signOut}
           openLogin={(create) => {
-            switchMode(!!create)
-            setLoginOpen(true)
+            router.push(create ? '/login?mode=signup' : '/login')
           }}
         />
-        {loginOpen && !roles.includes(active) && (
-          <div className="zen-operations zen-entry" lang={language}>
-            <Modal
-              title={heading}
-              onClose={() => {
-                if (!pending) setLoginOpen(false)
-              }}
-            >
-              {form}
-            </Modal>
-          </div>
-        )}
       </>
     )
 
@@ -864,28 +862,22 @@ export function Entry({ portal }: { portal: Portal }) {
         <div className="mx-auto my-auto w-full max-w-[448px] px-6 py-7 lg:py-10">{form}</div>
       </section>
       <figure
-        className={`relative h-40 max-lg:order-first lg:sticky lg:top-0 lg:block lg:h-dvh ${signup ? 'hidden' : 'block'}`}
+        className={`relative h-44 overflow-hidden bg-cream max-lg:order-first lg:sticky lg:top-0 lg:block lg:h-dvh ${signup ? 'hidden' : 'block'}`}
       >
         <Image
           fill
           sizes="(min-width:1024px) 58vw, 100vw"
-          src={portal === 'grower' ? '/market-garden.webp' : '/weekly-produce.webp'}
+          src={portal === 'delivery' ? '/delivery-partner.jpg' : '/market-garden.webp'}
           alt={
-            portal === 'grower'
-              ? 'Home grower tending fresh leafy greens'
-              : 'Fresh local harvest crate ready for delivery'
+            portal === 'delivery'
+              ? 'Zenvego delivery partner riding through a sunlit neighbourhood street'
+              : 'Home grower holding fresh garden produce amid leafy green hills'
           }
           preload
-          className={`object-cover ${portal === 'grower' ? 'object-[right_38%]' : 'object-center'}`}
+          className={`object-cover max-lg:mask-b-from-72% lg:mask-l-from-82% ${
+            portal === 'delivery' ? 'object-center' : 'object-[56%_top]'
+          }`}
         />
-        <figcaption
-          lang="en"
-          className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/55 to-transparent px-6 pt-14 pb-4 text-sm font-medium text-white lg:px-10 lg:pt-36 lg:pb-9"
-        >
-          {portal === 'grower'
-            ? 'Anita’s Terrace · Indiranagar'
-            : 'Neighbourhood courier · Bengaluru'}
-        </figcaption>
       </figure>
     </main>
   )
