@@ -303,6 +303,16 @@ export type Order = {
   etaText?: string | null
   partnerName?: string | null
   partnerVehicle?: string | null
+  pickupOtp?: string
+  deliveryOtp?: string
+  proofPhotoUrl?: string
+  extraQuoteStatus?: 'not_needed' | 'pending_customer' | 'approved'
+  customerRating?: number | null
+  partnerRating?: number | null
+  reviewComment?: string
+  issueStatus?: 'none' | 'open' | 'resolved' | 'refunded'
+  issueReason?: string
+  issueNote?: string
 }
 
 export function RouteMap({

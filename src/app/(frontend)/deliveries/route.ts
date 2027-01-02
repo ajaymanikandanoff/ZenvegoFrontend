@@ -9,9 +9,9 @@ import {
   upsertPartnerLocation,
   type PartnerState,
 } from '@/lib/db/delivery-db'
-import { getDeliveryQueueRaw, getOrderById, updateOrderStatus, type HydratedOrderWithGeo } from '@/lib/db/orders-db'
+import { getDeliveryQueueRaw, getOrderById, getPartnerRatingSummary, updateOrderStatus, type HydratedOrderWithGeo } from '@/lib/db/orders-db'
 import { calculateDeliveryCost, getDeliveryPricingConfig } from '@/lib/db/pricing-db'
-import { approximate, calculateAge, distanceKm, isFutureDate, readPoint, textValue, type DeliveryPricingConfig, type Point } from '@/lib/local-market'
+import { approximate, calculateAge, distanceKm, getDlExpiryStatus, isFutureDate, readPoint, textValue, type DeliveryPricingConfig, type Point } from '@/lib/local-market'
 import { notifyTrackingOrderTransition } from '@/lib/tracking-bridge'
 import { getPayload } from 'payload'
 
@@ -55,7 +55,7 @@ function enrichDeliveryOrder(
   const platformFee = locked && order.platformFee > 0 ? order.platformFee : computed.platformFee
   const pricingMode = locked ? order.pricingMode : computed.pricingMode
 
-  const { customerId: _c, growerId: _g, ...rest } = order
+  const { customerId: _c, growerId: _g, deliveryOtp: _otp, ...rest } = order
   return {
     ...rest,
     pickupDistanceKm: partnerToPickupKm,
@@ -77,11 +77,13 @@ export async function GET() {
     const user = await appAuth.currentUser()
     if (!user?.roles.includes('delivery')) return response({ error: 'Please sign in as a delivery partner.' }, 401)
 
-    const [partnerState, queue, pricing] = await Promise.all([
+    const [partnerState, queue, pricing, ratingSummary] = await Promise.all([
       getPartnerState(String(user.id)),
       getDeliveryQueueRaw(String(user.id)),
       getDeliveryPricingConfig(),
+      getPartnerRatingSummary(String(user.id)),
     ])
+    const dlExpiryStatus = getDlExpiryStatus(user.drivingLicenceExpiry)
 
     const partnerPoint =
       partnerState.point ?? readPoint({ lat: user.latitude, lng: user.longitude })
@@ -112,6 +114,8 @@ export async function GET() {
       available: nearbyAvailable,
       history: queue.history,
       totalEarnings,
+      dlExpiryStatus,
+      ratingSummary,
     })
   } catch {
     return response({ error: 'Couldn’t load delivery queue.' }, 503)
@@ -131,6 +135,16 @@ export async function POST(request: Request) {
 
     if (body?.action === 'toggle-online') {
       const online = Boolean(body.online)
+      if (online) {
+        const dlCheck = getDlExpiryStatus(user.drivingLicenceExpiry)
+        if (dlCheck.status === 'expired' || dlCheck.status === 'missing') {
+          await setPartnerOnline(String(user.id), false)
+          return response(
+            { error: 'Your Driving Licence is expired or missing. Renew it in KYC & DL before going online.' },
+            403,
+          )
+        }
+      }
       await setPartnerOnline(String(user.id), online)
       return response({ online })
     }
@@ -266,8 +280,9 @@ export async function POST(request: Request) {
         platformFee: usePartnerExtra ? cost.platformFee : existing.platformFee || cost.platformFee,
         pricingMode: cost.pricingMode,
         pricingSlabLabel: cost.slabLabel,
+        extraQuoteStatus: usePartnerExtra ? 'pending_customer' : 'not_needed',
         note: usePartnerExtra
-          ? `Claimed with partner-fixed extra charge ₹${cost.extraCharge}`
+          ? `Claimed with partner-fixed extra charge ₹${cost.extraCharge} (awaiting customer quote approval)`
           : 'Claimed by delivery partner',
       })
 
@@ -300,7 +315,11 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const source = request.headers.get('sec-fetch-site')
-  if ((source && source !== 'same-origin') || !request.headers.get('content-type')?.startsWith('application/json')) {
+  const contentType = request.headers.get('content-type') ?? ''
+  if (
+    (source && source !== 'same-origin') ||
+    (!contentType.startsWith('application/json') && !contentType.startsWith('multipart/form-data'))
+  ) {
     return response({ error: 'Invalid request.' }, 403)
   }
   try {
@@ -311,10 +330,30 @@ export async function PATCH(request: Request) {
     const partnerState = await getPartnerState(String(user.id))
     if (!partnerState.online) return response({ error: 'Go online to update your delivery.' }, 409)
 
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
-    const orderId = Number(body?.orderId)
-    const nextStatus = textValue(body?.status)
-    const livePoint = readPoint(body?.point)
+    let orderId = 0
+    let nextStatus = ''
+    let livePoint: Point | undefined
+    let enteredDeliveryOtp = ''
+    let enteredPickupOtp = ''
+    let proofFile: File | null = null
+
+    if (contentType.startsWith('multipart/form-data')) {
+      const form = await request.formData()
+      orderId = Number(form.get('orderId'))
+      nextStatus = textValue(form.get('status'))
+      enteredDeliveryOtp = textValue(form.get('deliveryOtp')).replace(/\D/g, '')
+      enteredPickupOtp = textValue(form.get('pickupOtp')).replace(/\D/g, '')
+      const f = form.get('proofPhoto')
+      if (f instanceof File && f.size > 0) proofFile = f
+    } else {
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+      orderId = Number(body?.orderId)
+      nextStatus = textValue(body?.status)
+      livePoint = readPoint(body?.point)
+      enteredDeliveryOtp = textValue(body?.deliveryOtp).replace(/\D/g, '')
+      enteredPickupOtp = textValue(body?.pickupOtp).replace(/\D/g, '')
+    }
+
     if (!Number.isInteger(orderId) || orderId <= 0 || !['Picked up', 'Delivered'].includes(nextStatus)) {
       return response({ error: 'Invalid delivery update.' }, 400)
     }
@@ -337,8 +376,41 @@ export async function PATCH(request: Request) {
     if (nextStatus === 'Picked up' && !['New order', 'Accepted', 'Delayed'].includes(existing.status)) {
       return response({ error: `Order is already ${existing.status}.` }, 409)
     }
+    if (nextStatus === 'Picked up' && enteredPickupOtp && existing.pickupOtp && enteredPickupOtp !== existing.pickupOtp) {
+      return response({ error: 'Incorrect 4-digit Grower Pickup OTP.' }, 400)
+    }
     if (nextStatus === 'Delivered' && existing.status !== 'Picked up') {
       return response({ error: 'Mark the order picked up before completing delivery.' }, 409)
+    }
+    if (nextStatus === 'Delivered' && existing.deliveryOtp && enteredDeliveryOtp !== existing.deliveryOtp) {
+      return response(
+        { error: 'Enter the 4-digit Delivery OTP shown in the customer’s Order Tracking view.' },
+        400,
+      )
+    }
+
+    const payload = await getPayload({ config })
+    let proofPhotoUrl: string | undefined
+    if (proofFile && nextStatus === 'Delivered') {
+      if (proofFile.size > 4_500_000 || !['image/jpeg', 'image/png', 'image/webp'].includes(proofFile.type)) {
+        return response({ error: 'Proof of Delivery photo must be JPEG, PNG, or WebP under 4.5 MB.' }, 400)
+      }
+      const buffer = Buffer.from(await proofFile.arrayBuffer())
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[proofFile.type]
+      const uploaded = await payload.create({
+        collection: 'media',
+        data: { alt: `Order #${orderId} Proof of Delivery` },
+        user,
+        overrideAccess: false,
+        context: { proofPhoto: true },
+        file: {
+          data: buffer,
+          mimetype: proofFile.type,
+          name: `pod-${orderId}-${crypto.randomUUID()}.${ext}`,
+          size: buffer.length,
+        },
+      })
+      proofPhotoUrl = uploaded.url ?? undefined
     }
 
     const etaMinutes = nextStatus === 'Picked up' ? 12 : 0
@@ -348,7 +420,11 @@ export async function PATCH(request: Request) {
       actorRole: 'delivery',
       etaMinutes,
       deliveryPartnerId: String(user.id),
-      note: nextStatus === 'Picked up' ? 'Collected from grower' : 'Delivered to customer',
+      ...(proofPhotoUrl ? { proofPhotoUrl } : {}),
+      note:
+        nextStatus === 'Picked up'
+          ? 'Collected from grower'
+          : `Delivered to customer · OTP verified${proofPhotoUrl ? ' · Doorstep PoD uploaded' : ''}`,
     })
 
     await syncDeliveryRecord({
@@ -365,7 +441,6 @@ export async function PATCH(request: Request) {
       etaMinutes,
     })
 
-    const payload = await getPayload({ config })
     const cmsMatch = await payload
       .find({
         collection: 'orders',

@@ -6,9 +6,9 @@ import {
   addressProofTypes,
   approximate,
   calculateAge,
+  getDlExpiryStatus,
   isFutureDate,
   maskAadhaar,
-  normalizeAadhaar,
   readPoint,
   textValue,
   validAadhaar,
@@ -60,6 +60,7 @@ function serializePartner(user: User, deliveryState: Awaited<ReturnType<typeof g
     addressProofType: user.addressProofType ?? '',
     drivingLicenceNumber: user.drivingLicenceNumber ?? '',
     drivingLicenceExpiry: user.drivingLicenceExpiry ?? '',
+    dlExpiryStatus: getDlExpiryStatus(user.drivingLicenceExpiry),
     aadhaarDocUrl: user.aadhaarDocUrl ?? '',
     addressProofDocUrl: user.addressProofDocUrl ?? '',
     drivingLicenceDocUrl: user.drivingLicenceDocUrl ?? '',
@@ -134,7 +135,8 @@ export async function POST(request: Request) {
       const name = textValue(form.get('name')) || user.name || ''
       const dateOfBirth = textValue(form.get('dateOfBirth')) || user.dateOfBirth || ''
       const aadhaarInput = textValue(form.get('aadhaarNumber'))
-      const aadhaarNumber = aadhaarInput ? normalizeAadhaar(aadhaarInput) : user.aadhaarNumber || ''
+      const aadhaarCandidate = aadhaarInput || user.aadhaarNumber || ''
+      const aadhaarNumber = validAadhaar(aadhaarCandidate) ? maskAadhaar(aadhaarCandidate) : ''
       const aadhaarPhone =
         textValue(form.get('aadhaarPhone')).replace(/[\s()-]/g, '') || user.aadhaarPhone || user.phone || ''
       const locationAddress = textValue(form.get('locationAddress')) || user.locationAddress || ''

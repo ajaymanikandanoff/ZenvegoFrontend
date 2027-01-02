@@ -2,7 +2,7 @@
 
 import Image from 'next/image'
 import { useEffect, useState } from 'react'
-import type { MarketItem, MarketLocation, ShoppingLine } from '@/lib/local-market'
+import { issueReasons, type MarketItem, type MarketLocation, type ShoppingLine } from '@/lib/local-market'
 import { distanceKm } from '@/lib/local-market'
 import { marketTerm, money } from '@/lib/market-search'
 import type { Basket } from '@/lib/market-search'
@@ -364,6 +364,16 @@ export function OrderTracking({
   busy?: boolean
 }) {
   const [current, ...previous] = orders
+  const [quoteBusy, setQuoteBusy] = useState(false)
+  const [growerStars, setGrowerStars] = useState(5)
+  const [partnerStars, setPartnerStars] = useState(5)
+  const [reviewText, setReviewText] = useState('')
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const [issueOpen, setIssueOpen] = useState(false)
+  const [issueReason, setIssueReason] = useState<string>(issueReasons[0])
+  const [issueNote, setIssueNote] = useState('')
+  const [issueBusy, setIssueBusy] = useState(false)
+  const [actionMessage, setActionMessage] = useState('')
   const isActive =
     Boolean(current) && !['Delivered', 'Cancelled', 'Rejected'].includes(current.status)
 
@@ -372,6 +382,23 @@ export function OrderTracking({
     const timer = window.setInterval(() => refreshOrders(), 6000)
     return () => window.clearInterval(timer)
   }, [refreshOrders, isActive])
+
+  async function handleOrderPatch(payload: Record<string, unknown>, successMsg: string) {
+    setActionMessage('')
+    const res = await fetch('/orders', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setActionMessage(body.error ?? 'Could not update order.')
+      return false
+    }
+    setActionMessage(successMsg)
+    refreshOrders?.()
+    return true
+  }
 
   const activeStage = current ? currentStageIndex(current.status) : -1
 
@@ -462,6 +489,195 @@ export function OrderTracking({
                   <p className="font-semibold text-teal">Partner: {current.partnerName}</p>
                 )}
               </div>
+
+              {current.deliveryOtp && !['Delivered', 'Cancelled', 'Rejected'].includes(current.status) && (
+                <div className="mt-4 rounded-2xl border border-teal/20 bg-cream p-3.5">
+                  <p className="text-[11px] font-extrabold tracking-wider text-teal uppercase">
+                    Doorstep Handover OTP
+                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="font-editorial text-2xl font-bold tracking-[0.22em] text-forest">
+                      {current.deliveryOtp}
+                    </span>
+                    <span className="text-[11px] text-forest/75">Share only upon delivery</span>
+                  </div>
+                </div>
+              )}
+
+              {current.extraQuoteStatus === 'pending_customer' && (current.extraCharge ?? 0) > 0 && (
+                <div className="mt-4 rounded-2xl border-l-4 border-harvest bg-harvest/10 p-3.5 text-xs">
+                  <p className="font-bold text-forest">
+                    Long-distance quote (&gt;15 km): Partner quoted {money(current.extraCharge ?? 0)} extra.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={quoteBusy}
+                      className={`${solid} min-h-9 px-3 text-xs`}
+                      onClick={async () => {
+                        setQuoteBusy(true)
+                        await handleOrderPatch(
+                          { orderId: current.id, action: 'approve-quote' },
+                          'Long-distance quote approved.',
+                        )
+                        setQuoteBusy(false)
+                      }}
+                    >
+                      Approve ₹{current.extraCharge} quote
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {current.proofPhotoUrl && (
+                <div className="mt-4 rounded-2xl border border-forest/15 bg-cream p-3">
+                  <p className="mb-2 text-xs font-bold text-teal">Doorstep Proof of Delivery</p>
+                  <a href={current.proofPhotoUrl} target="_blank" rel="noreferrer" className="text-xs font-bold underline">
+                    View delivery proof photo ↗
+                  </a>
+                </div>
+              )}
+
+              {current.status === 'Delivered' && (
+                <div className="mt-4 rounded-2xl border border-forest/15 bg-cream p-3.5 text-xs">
+                  {current.customerRating ? (
+                    <div>
+                      <p className="font-bold text-teal">
+                        ★ Rated Grower {current.customerRating}/5 · Partner {current.partnerRating ?? current.customerRating}/5
+                      </p>
+                      {current.reviewComment && (
+                        <p className="mt-1 italic text-forest/80">“{current.reviewComment}”</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="font-bold text-forest">Rate your harvest &amp; delivery</p>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-1 font-semibold">
+                          Grower:
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => setGrowerStars(n)}
+                              className={`text-base ${n <= growerStars ? 'text-harvest' : 'text-forest/25'}`}
+                              aria-label={`Rate grower ${n} stars`}
+                            >
+                              ★
+                            </button>
+                          ))}
+                        </label>
+                        <label className="flex items-center gap-1 font-semibold">
+                          Rider:
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => setPartnerStars(n)}
+                              className={`text-base ${n <= partnerStars ? 'text-harvest' : 'text-forest/25'}`}
+                              aria-label={`Rate rider ${n} stars`}
+                            >
+                              ★
+                            </button>
+                          ))}
+                        </label>
+                      </div>
+                      <input
+                        value={reviewText}
+                        onChange={(e) => setReviewText(e.target.value)}
+                        placeholder="Freshness or delivery comment (optional)"
+                        className="w-full rounded-xl border border-forest/20 bg-white px-3 py-2 text-xs text-forest"
+                      />
+                      <button
+                        type="button"
+                        disabled={reviewBusy}
+                        onClick={async () => {
+                          setReviewBusy(true)
+                          await handleOrderPatch(
+                            {
+                              orderId: current.id,
+                              action: 'submit-review',
+                              growerRating: growerStars,
+                              partnerRating: partnerStars,
+                              comment: reviewText,
+                            },
+                            'Thank you! Your rating & review are live.',
+                          )
+                          setReviewBusy(false)
+                        }}
+                        className={`${solid} min-h-9 w-full text-xs`}
+                      >
+                        {reviewBusy ? 'Submitting…' : 'Submit rating & comment'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {current.issueStatus && current.issueStatus !== 'none' ? (
+                <div className="mt-3 rounded-2xl border-l-4 border-harvest bg-harvest/10 p-3 text-xs">
+                  <p className="font-bold uppercase text-harvest">Support ticket: {current.issueStatus}</p>
+                  {current.issueReason && <p className="mt-0.5 font-semibold">{current.issueReason}</p>}
+                  {current.issueNote && <p className="mt-0.5 text-forest/80">{current.issueNote}</p>}
+                </div>
+              ) : (
+                ['Delivered', 'Delayed', 'Picked up'].includes(current.status) && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() => setIssueOpen(!issueOpen)}
+                      className="text-xs font-bold text-harvest underline"
+                    >
+                      {issueOpen ? 'Hide support form' : 'Report freshness or delivery issue'}
+                    </button>
+                    {issueOpen && (
+                      <div className="mt-2 space-y-2 rounded-2xl border border-forest/15 bg-cream p-3 text-xs">
+                        <select
+                          value={issueReason}
+                          onChange={(e) => setIssueReason(e.target.value)}
+                          className="w-full rounded-xl border border-forest/20 bg-white px-2.5 py-2 text-xs font-semibold"
+                        >
+                          {issueReasons.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                        <textarea
+                          rows={2}
+                          value={issueNote}
+                          onChange={(e) => setIssueNote(e.target.value)}
+                          placeholder="Describe the issue for the Resolution Desk…"
+                          className="w-full rounded-xl border border-forest/20 bg-white p-2 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={issueBusy}
+                          onClick={async () => {
+                            setIssueBusy(true)
+                            const ok = await handleOrderPatch(
+                              { orderId: current.id, action: 'report-issue', reason: issueReason, note: issueNote },
+                              'Support ticket opened. Admin Resolution Desk notified.',
+                            )
+                            setIssueBusy(false)
+                            if (ok) setIssueOpen(false)
+                          }}
+                          className={`${light} min-h-9 w-full text-xs`}
+                        >
+                          {issueBusy ? 'Sending…' : 'Open resolution ticket'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+
+              {actionMessage && (
+                <p role="status" className="mt-3 rounded-xl bg-leaf/20 p-2.5 text-xs font-bold text-forest">
+                  {actionMessage}
+                </p>
+              )}
+
               <p className="mt-5 flex items-center gap-2 border-t border-forest/15 pt-4 text-sm font-bold wrap-anywhere">
                 <Icon name="pin" />
                 {current.dropoffLabel || current.area || 'Neighbourhood delivery'}

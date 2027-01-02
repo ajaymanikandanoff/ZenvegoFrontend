@@ -7,7 +7,7 @@ import {
   approximate,
   calculateAge,
   isFutureDate,
-  normalizeAadhaar,
+  maskAadhaar,
   readPoint,
   textValue,
   validAadhaar,
@@ -154,7 +154,8 @@ export async function POST(request: Request) {
     }
 
     const approx = point ? approximate(point) : undefined
-    const aadhaarNumber = validAadhaar(aadhaarRaw) ? normalizeAadhaar(aadhaarRaw) : undefined
+    // Persist only masked Aadhaar reference (XXXX-XXXX-NNNN) for UIDAI compliance
+    const aadhaarNumber = validAadhaar(aadhaarRaw) ? maskAadhaar(aadhaarRaw) : undefined
 
     try {
       const payload = await getPayload({ config })

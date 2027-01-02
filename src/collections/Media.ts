@@ -15,7 +15,9 @@ export const Media: CollectionConfig = {
       (req.user?.collection === 'users' &&
         ((req.user.roles.includes('grower') && req.context?.listingPhoto === true) ||
           ((req.user.roles.includes('grower') || req.user.roles.includes('delivery')) &&
-            req.context?.kycDoc === true))),
+            req.context?.kycDoc === true) ||
+          (req.user.roles.includes('delivery') && req.context?.proofPhoto === true) ||
+          (req.user.roles.includes('customer') && req.context?.issuePhoto === true))),
   },
   fields: [
     {

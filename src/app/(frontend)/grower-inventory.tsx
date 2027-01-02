@@ -8,6 +8,7 @@ import { Icon, Modal, Photo, fieldStyle, linkStyle, solid } from './market-ui'
 
 function EditStock({ item, onSave }: { item: MarketItem; onSave: (item: MarketItem) => void }) {
   const [stock, setStock] = useState(String(item.stock))
+  const [freshnessNote, setFreshnessNote] = useState(item.freshnessNote ?? 'Picked fresh · Terrace grown')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -20,7 +21,7 @@ function EditStock({ item, onSave }: { item: MarketItem; onSave: (item: MarketIt
       const response = await fetch('/market', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: item.id, price, stock: Number(stock) }),
+        body: JSON.stringify({ id: item.id, price, stock: Number(stock), freshnessNote }),
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)
@@ -66,6 +67,17 @@ function EditStock({ item, onSave }: { item: MarketItem; onSave: (item: MarketIt
           Mark sold out
         </button>
       </div>
+      <label className="block text-sm font-bold">
+        Harvest / Freshness Stamp
+        <input
+          type="text"
+          maxLength={90}
+          value={freshnessNote}
+          onChange={(e) => setFreshnessNote(e.target.value)}
+          placeholder="e.g. Picked Today 6 AM · Chemical-Free Terrace"
+          className={`${fieldStyle} mt-2`}
+        />
+      </label>
       <p className="text-sm">Sold-out items are hidden from the market until you restock them.</p>
       {error && (
         <p className="text-sm font-bold" role="alert">

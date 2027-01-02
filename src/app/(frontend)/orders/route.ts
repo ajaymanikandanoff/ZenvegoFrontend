@@ -4,16 +4,21 @@ import { ensureSeeded } from '@/lib/db/bootstrap'
 import { getPartnerState, syncDeliveryRecord } from '@/lib/db/delivery-db'
 import { reserveMarketStock, restoreMarketStock, type ReservedMarketItem } from '@/lib/db/market-db'
 import {
+  approveExtraQuote,
   createOrderRecord,
   getCustomerOrders,
   getGrowerOrders,
+  getGrowerRatingSummaryMap,
   getOrderById,
+  reportOrderIssue,
+  submitOrderReview,
   updateOrderStatus,
 } from '@/lib/db/orders-db'
 import { ensureOrdersDb } from '@/lib/db/orders-db'
 import {
   clampPointToIndia,
   distanceKm,
+  issueReasons,
   readPoint,
   resolveIndiaPinPoint,
   textValue,
@@ -35,8 +40,13 @@ export async function GET(request: Request) {
 
     if (portal === 'grower' || (!portal && user.roles.includes('grower') && !user.roles.includes('customer'))) {
       if (!user.roles.includes('grower')) return response({ error: 'Grower access is required.' }, 403)
-      const orders = await getGrowerOrders(String(user.id))
-      return response({ orders })
+      const [rawOrders, ratingMap] = await Promise.all([
+        getGrowerOrders(String(user.id)),
+        getGrowerRatingSummaryMap(),
+      ])
+      const orders = rawOrders.map(({ deliveryOtp: _dOtp, ...rest }) => rest)
+      const ratingSummary = ratingMap[String(user.id)] ?? { avg: null, count: 0, comments: [] }
+      return response({ orders, ratingSummary })
     }
 
     if (!user.roles.includes('customer')) return response({ error: 'Customer access is required.' }, 403)
@@ -245,6 +255,7 @@ export async function PATCH(request: Request) {
     if (!user) return response({ error: 'Please sign in to Zenvego.' }, 401)
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
     const orderId = Number(body?.orderId)
+    const action = textValue(body?.action)
     const nextStatus = textValue(body?.status) as OrderState
     if (!Number.isInteger(orderId) || orderId <= 0) return response({ error: 'Order ID is required.' }, 400)
 
@@ -253,6 +264,51 @@ export async function PATCH(request: Request) {
 
     const isGrowerOwner = user.roles.includes('grower') && existing.growerId === String(user.id)
     const isCustomerOwner = user.roles.includes('customer') && existing.customerId === String(user.id)
+
+    if (isCustomerOwner && action === 'approve-quote') {
+      const updated = await approveExtraQuote(orderId, String(user.id))
+      return response({ order: updated })
+    }
+
+    if (isCustomerOwner && action === 'submit-review') {
+      const growerRating = Number(body?.growerRating)
+      const partnerRating = Number(body?.partnerRating ?? body?.growerRating)
+      const comment = textValue(body?.comment).slice(0, 320)
+      if (
+        !Number.isInteger(growerRating) ||
+        growerRating < 1 ||
+        growerRating > 5 ||
+        !Number.isInteger(partnerRating) ||
+        partnerRating < 1 ||
+        partnerRating > 5
+      ) {
+        return response({ error: 'Choose ratings from 1 to 5 stars.' }, 400)
+      }
+      if (existing.status !== 'Delivered') {
+        return response({ error: 'Reviews can be submitted once the order is delivered.' }, 409)
+      }
+      const updated = await submitOrderReview({
+        orderId,
+        customerId: String(user.id),
+        growerRating,
+        partnerRating,
+        comment,
+      })
+      return response({ order: updated })
+    }
+
+    if (isCustomerOwner && action === 'report-issue') {
+      const reason = issueReasons.find((r) => r === body?.reason) || textValue(body?.reason).slice(0, 80)
+      const note = textValue(body?.note).slice(0, 300)
+      if (!reason) return response({ error: 'Select a freshness or delivery issue reason.' }, 400)
+      const updated = await reportOrderIssue({
+        orderId,
+        customerId: String(user.id),
+        reason,
+        note,
+      })
+      return response({ order: updated })
+    }
 
     let actorRole: 'grower' | 'customer' | null = null
     let etaMinutes = existing.etaMinutes

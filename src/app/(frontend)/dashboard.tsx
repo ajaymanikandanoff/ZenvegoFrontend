@@ -65,6 +65,16 @@ type PartnerProfile = {
   kycStatus?: 'pending' | 'verified' | 'rejected'
   kycNotes?: string
   kycComplete?: boolean
+  dlExpiryStatus?: {
+    status: 'missing' | 'expired' | 'expiring_7d' | 'expiring_30d' | 'valid'
+    daysLeft: number | null
+  }
+}
+
+type RatingSummary = {
+  avg: number | null
+  count: number
+  comments?: { author: string; rating: number; comment: string; createdAt: string }[]
 }
 
 export function Dashboard(access: PortalAccess) {
@@ -85,14 +95,18 @@ export function Dashboard(access: PortalAccess) {
   const [orderBusy, setOrderBusy] = useState(false)
   const [orderError, setOrderError] = useState('')
   const [inventoryRefresh, setInventoryRefresh] = useState(0)
+  const [growerRating, setGrowerRating] = useState<RatingSummary | null>(null)
+  const [partnerRating, setPartnerRating] = useState<RatingSummary | null>(null)
+  const [dlExpiryStatus, setDlExpiryStatus] = useState<PartnerProfile['dlExpiryStatus'] | null>(null)
 
   const loadOrders = useCallback(async (portalRole: 'customer' | 'grower', signal?: AbortSignal) => {
     try {
       const response = await fetch(`/orders?role=${portalRole}`, { signal, cache: 'no-store' })
       if (!response.ok) return
       const body = await response.json()
-      if (!signal?.aborted && Array.isArray(body.orders)) {
-        setOrders(body.orders)
+      if (!signal?.aborted) {
+        if (Array.isArray(body.orders)) setOrders(body.orders)
+        if (body.ratingSummary) setGrowerRating(body.ratingSummary)
       }
     } catch {
       // Ignore aborted or guest fetches
@@ -128,6 +142,8 @@ export function Dashboard(access: PortalAccess) {
       setAvailableDeliveries(Array.isArray(body.available) ? body.available : [])
       setDeliveryHistory(Array.isArray(body.history) ? body.history : [])
       setTotalEarnings(Number(body.totalEarnings ?? 0))
+      if (body.dlExpiryStatus) setDlExpiryStatus(body.dlExpiryStatus)
+      if (body.ratingSummary) setPartnerRating(body.ratingSummary)
     } catch {
       // Ignore aborted fetches
     }
@@ -193,21 +209,36 @@ export function Dashboard(access: PortalAccess) {
     }
   }
 
-  async function updateOrder(orderId: number, status: OrderState) {
+  async function updateOrder(
+    orderId: number,
+    status: OrderState,
+    extra?: { deliveryOtp?: string; proofPhoto?: File | null },
+  ) {
     if (orderBusy) return
     setOrderBusy(true)
     setOrderError('')
     try {
       const endpoint = access.role === 2 ? '/deliveries' : '/orders'
-      const response = await fetch(endpoint, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId,
-          status,
-          ...(access.role === 2 && partnerPoint ? { point: partnerPoint } : {}),
-        }),
-      })
+      let response: Response
+      if (access.role === 2 && extra?.proofPhoto) {
+        const form = new FormData()
+        form.set('orderId', String(orderId))
+        form.set('status', status)
+        if (extra.deliveryOtp) form.set('deliveryOtp', extra.deliveryOtp)
+        form.set('proofPhoto', extra.proofPhoto)
+        response = await fetch(endpoint, { method: 'PATCH', body: form })
+      } else {
+        response = await fetch(endpoint, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId,
+            status,
+            ...(extra?.deliveryOtp ? { deliveryOtp: extra.deliveryOtp } : {}),
+            ...(access.role === 2 && partnerPoint ? { point: partnerPoint } : {}),
+          }),
+        })
+      }
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)
       if (access.role === 2) {
@@ -349,6 +380,9 @@ export function Dashboard(access: PortalAccess) {
       onSaveExtraRates={saveExtraRates}
       onClaimDelivery={claimDelivery}
       updateOrder={updateOrder}
+      growerRating={growerRating}
+      partnerRating={partnerRating}
+      dlExpiryStatus={dlExpiryStatus}
     />
   )
 }
@@ -379,6 +413,9 @@ function PartnerDashboard({
   onSaveExtraRates,
   onClaimDelivery,
   updateOrder,
+  growerRating,
+  partnerRating,
+  dlExpiryStatus,
 }: {
   access: PortalAccess
   orders: Order[]
@@ -404,7 +441,10 @@ function PartnerDashboard({
   onUpdateDeliveryLocation: (point: Point | null, enabled: boolean, label?: string) => Promise<void>
   onSaveExtraRates: (extraBaseFee: number, extraPerKm: number) => Promise<void>
   onClaimDelivery: (orderId: number, customExtraCharge?: number) => void
-  updateOrder: (orderId: number, state: OrderState) => void
+  updateOrder: (orderId: number, state: OrderState, extra?: { deliveryOtp?: string; proofPhoto?: File | null }) => void
+  growerRating: RatingSummary | null
+  partnerRating: RatingSummary | null
+  dlExpiryStatus: PartnerProfile['dlExpiryStatus'] | null
 }) {
   const [view, setView] = useState(0)
   const [panel, setPanel] = useState<'profile' | 'produce' | 'sellerLocation' | null>(null)
@@ -599,9 +639,12 @@ function PartnerDashboard({
                 </p>
               </div>
               <div className="rounded-2xl border border-forest/10 bg-white p-4">
-                <p className="text-xs font-extrabold text-teal uppercase">Catalog Stock</p>
+                <p className="text-xs font-extrabold text-teal uppercase">Catalog &amp; Rating</p>
                 <p className="mt-1 font-editorial text-2xl font-semibold">
                   {items.reduce((s, i) => s + i.stock, 0)} units
+                </p>
+                <p className="text-xs text-forest/75">
+                  {growerRating?.avg ? `★ ${growerRating.avg} (${growerRating.count} reviews)` : 'No ratings yet'}
                 </p>
               </div>
               <button
@@ -683,6 +726,11 @@ function PartnerDashboard({
                           <p className="mt-3 text-sm leading-relaxed wrap-anywhere">{current.items}</p>
                           {current.dropoffLabel && (
                             <p className="mt-2 text-xs text-cream/80">{current.dropoffLabel}</p>
+                          )}
+                          {current.pickupOtp && (
+                            <p className="mt-2 inline-block rounded-lg bg-cream/15 px-2.5 py-1 text-xs font-bold text-leaf">
+                              Grower Pickup Code: {current.pickupOtp}
+                            </p>
                           )}
                           <p className="mt-3 font-extrabold">{money(current.total)}</p>
                           {['New order', 'Delayed'].includes(current.status) && (
@@ -781,8 +829,11 @@ function PartnerDashboard({
                 <p className="mt-1 font-editorial text-2xl font-semibold">{money(totalEarnings)}</p>
               </div>
               <div className="rounded-2xl border border-forest/10 bg-white p-4">
-                <p className="text-xs font-extrabold text-teal uppercase">Completed Trips</p>
+                <p className="text-xs font-extrabold text-teal uppercase">Trips &amp; Rating</p>
                 <p className="mt-1 font-editorial text-2xl font-semibold">{deliveryHistory.length}</p>
+                <p className="text-xs text-forest/75">
+                  {partnerRating?.avg ? `★ ${partnerRating.avg} (${partnerRating.count} reviews)` : 'Ready for ratings'}
+                </p>
               </div>
               <button
                 type="button"
@@ -800,6 +851,19 @@ function PartnerDashboard({
                 </p>
               </button>
             </section>
+
+            {dlExpiryStatus && (dlExpiryStatus.status === 'expired' || dlExpiryStatus.status === 'expiring_7d' || dlExpiryStatus.status === 'expiring_30d') && (
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border-l-4 bg-white p-4 ${dlExpiryStatus.status === 'expired' ? 'border-harvest' : 'border-leaf'}`}>
+                <p className="text-sm font-bold">
+                  {dlExpiryStatus.status === 'expired'
+                    ? 'Driving Licence expired — going online and new trip claims are blocked until you upload a renewed DL.'
+                    : `Driving Licence expires in ${dlExpiryStatus.daysLeft} day${dlExpiryStatus.daysLeft === 1 ? '' : 's'}. Renew soon to avoid interruption.`}
+                </p>
+                <button type="button" onClick={() => select(3)} className={secondary}>
+                  Update DL in KYC &amp; DL
+                </button>
+              </div>
+            )}
 
             {(!partnerProfile?.kycComplete || partnerProfile?.kycStatus === 'rejected') && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-l-4 border-harvest bg-white p-4">
@@ -889,7 +953,7 @@ function PartnerDashboard({
                 mapFirst={view === 1}
                 toggle={() => select(view ? 0 : 1)}
                 assistant={assistant}
-                update={(status) => updateOrder(current.id, status)}
+                update={(status, extra) => updateOrder(current.id, status, extra)}
               />
             ) : !locationEnabled ? (
               <section className="rounded-3xl bg-white p-8 text-center">
@@ -1562,12 +1626,14 @@ function DeliveryRun({
   online: boolean
   busy: boolean
   assistant: ReturnType<typeof useVoiceAssistant>
-  update: (status: OrderState) => void
+  update: (status: OrderState, extra?: { deliveryOtp?: string; proofPhoto?: File | null }) => void
   mapFirst: boolean
   toggle: () => void
 }) {
   const [swipe, setSwipe] = useState(0)
   const [checked, setChecked] = useState<string[]>([])
+  const [otpInput, setOtpInput] = useState('')
+  const [proofPhoto, setProofPhoto] = useState<File | null>(null)
   const moving = order.status === 'Picked up'
   const canPickup = online && ['New order', 'Accepted', 'Delayed'].includes(order.status)
   const finished = order.status === 'Delivered' || order.status === 'Rejected' || order.status === 'Cancelled'
@@ -1689,10 +1755,35 @@ function DeliveryRun({
           </p>
         </section>
         {!finished && (
-          <section className="rounded-3xl bg-white p-5">
-            <label htmlFor="delivery-swipe" className="font-bold">
-              Swipe to mark delivered
+          <section className="rounded-3xl bg-white p-5 space-y-3">
+            <label htmlFor="delivery-swipe" className="block font-bold">
+              Confirm Customer Delivery OTP &amp; Swipe to Deliver
             </label>
+            {moving && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs font-bold">
+                  4-Digit Customer OTP (Required)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="Ask customer for 4-digit OTP"
+                    className={`${fieldStyle} mt-1 min-h-10 tracking-[0.2em] text-sm`}
+                  />
+                </label>
+                <label className="text-xs font-bold">
+                  Doorstep Proof Photo (Optional)
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setProofPhoto(e.target.files?.[0] ?? null)}
+                    className="mt-1 block w-full text-xs"
+                  />
+                </label>
+              </div>
+            )}
             <input
               id="delivery-swipe"
               type="range"
@@ -1700,22 +1791,36 @@ function DeliveryRun({
               max={100}
               step={1}
               value={swipe}
-              disabled={!moving || !online || busy}
+              disabled={!moving || !online || busy || otpInput.length !== 4}
               onChange={(e) => {
                 const value = Number(e.target.value)
                 setSwipe(value)
-                if (value === 100) update('Delivered')
+                if (value === 100) update('Delivered', { deliveryOtp: otpInput, proofPhoto })
               }}
               onPointerUp={() => setSwipe(0)}
               className="h-11 w-full accent-teal"
             />
-            <p className="text-sm">
-              {!online
-                ? 'Go online to update delivery.'
-                : moving
-                  ? 'Slide all the way right or press End to finish.'
-                  : 'Mark picked up to activate the slider.'}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm">
+                {!online
+                  ? 'Go online to update delivery.'
+                  : !moving
+                    ? 'Mark picked up to activate delivery handover.'
+                    : otpInput.length !== 4
+                      ? 'Enter the 4-digit Delivery OTP from customer to unlock swipe.'
+                      : 'Slide all the way right or press Confirm Delivery.'}
+              </p>
+              {moving && (
+                <button
+                  type="button"
+                  disabled={!online || busy || otpInput.length !== 4}
+                  onClick={() => update('Delivered', { deliveryOtp: otpInput, proofPhoto })}
+                  className={primary}
+                >
+                  Confirm Delivery
+                </button>
+              )}
+            </div>
           </section>
         )}
       </div>

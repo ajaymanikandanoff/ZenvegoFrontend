@@ -3,6 +3,14 @@ import { configureWal, getProcessDb } from './clients'
 
 let marketInitPromise: Promise<void> | null = null
 
+async function addMarketColumnIfMissing(column: string, def: string) {
+  const db = getProcessDb('market')
+  const info = await db.execute('PRAGMA table_info(listings)')
+  if (!info.rows.some((r) => String((r as Record<string, unknown>).name) === column)) {
+    await db.execute(`ALTER TABLE listings ADD COLUMN ${column} ${def}`)
+  }
+}
+
 export async function ensureMarketDb() {
   if (!marketInitPromise) {
     marketInitPromise = (async () => {
@@ -22,10 +30,14 @@ export async function ensureMarketDb() {
           latitude REAL NOT NULL,
           longitude REAL NOT NULL,
           image_url TEXT NOT NULL DEFAULT '',
+          harvested_at TEXT NOT NULL DEFAULT '',
+          freshness_note TEXT NOT NULL DEFAULT 'Picked fresh · Terrace grown',
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
         )
       `)
+      await addMarketColumnIfMissing('harvested_at', "TEXT NOT NULL DEFAULT ''")
+      await addMarketColumnIfMissing('freshness_note', "TEXT NOT NULL DEFAULT 'Picked fresh · Terrace grown'")
       await db.execute('CREATE INDEX IF NOT EXISTS idx_listings_owner ON listings(owner_id, created_at DESC)')
       await db.execute('CREATE INDEX IF NOT EXISTS idx_listings_postcode_stock ON listings(postcode, stock)')
       await db.execute('CREATE INDEX IF NOT EXISTS idx_listings_geo_stock ON listings(latitude, longitude, stock)')
@@ -52,6 +64,8 @@ export type MarketListingRecord = {
   latitude: number
   longitude: number
   image: string
+  harvestedAt?: string
+  freshnessNote?: string
   createdAt: string
   updatedAt: string
 }
@@ -72,6 +86,8 @@ function mapRow(row: Record<string, unknown>, distance: number | null = null): M
     point: { lat: Number(row.latitude), lng: Number(row.longitude) },
     distance,
     image: String(row.image_url ?? ''),
+    harvestedAt: String(row.harvested_at ?? '') || String(row.updated_at ?? ''),
+    freshnessNote: String(row.freshness_note ?? '') || 'Picked fresh · Terrace grown',
   }
 }
 
@@ -82,8 +98,8 @@ export async function upsertMarketListing(input: Omit<MarketListingRecord, 'crea
   await db.execute({
     sql: `
       INSERT INTO listings (
-        id, owner_id, name, grower, category, unit, price, stock, postcode, latitude, longitude, image_url, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, owner_id, name, grower, category, unit, price, stock, postcode, latitude, longitude, image_url, harvested_at, freshness_note, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         grower = excluded.grower,
@@ -95,6 +111,8 @@ export async function upsertMarketListing(input: Omit<MarketListingRecord, 'crea
         latitude = excluded.latitude,
         longitude = excluded.longitude,
         image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE listings.image_url END,
+        harvested_at = CASE WHEN excluded.harvested_at != '' THEN excluded.harvested_at ELSE listings.harvested_at END,
+        freshness_note = CASE WHEN excluded.freshness_note != '' THEN excluded.freshness_note ELSE listings.freshness_note END,
         updated_at = excluded.updated_at
     `,
     args: [
@@ -110,6 +128,8 @@ export async function upsertMarketListing(input: Omit<MarketListingRecord, 'crea
       grid.lat,
       grid.lng,
       input.image,
+      input.harvestedAt ?? now,
+      input.freshnessNote ?? 'Picked fresh · Terrace grown',
       input.createdAt ?? now,
       now,
     ],
@@ -135,6 +155,8 @@ export async function getGrowerMarketListings(ownerId: string): Promise<MarketIt
       postcode: item.postcode,
       distance: null,
       image: item.image,
+      harvestedAt: item.harvestedAt,
+      freshnessNote: item.freshnessNote,
     }
   })
 }
@@ -190,6 +212,7 @@ export async function searchNearbyMarketListings(params: { point?: Point; postco
         name: mapped.name,
         category: mapped.category,
         grower: mapped.grower,
+        ownerId: mapped.ownerId,
         price: mapped.price,
         stock: mapped.stock,
         unit: mapped.unit,
@@ -197,6 +220,8 @@ export async function searchNearbyMarketListings(params: { point?: Point; postco
         point: { lat: mapped.latitude, lng: mapped.longitude },
         distance: mapped.distance,
         image: mapped.image,
+        harvestedAt: mapped.harvestedAt,
+        freshnessNote: mapped.freshnessNote,
       }
     })
     .filter((item) => item.distance === null || item.distance <= 10)
@@ -207,7 +232,7 @@ export async function searchNearbyMarketListings(params: { point?: Point; postco
 export async function updateGrowerListing(
   id: string,
   ownerId: string,
-  patch: Partial<{ name: string; price: number; stock: number; unit: string; category: Category }>,
+  patch: Partial<{ name: string; price: number; stock: number; unit: string; category: Category; freshnessNote: string; harvestedAt: string }>,
 ): Promise<MarketItem | null> {
   const db = await ensureMarketDb()
   const existing = await db.execute({
@@ -222,10 +247,12 @@ export async function updateGrowerListing(
   const nextStock = patch.stock ?? Number(row.stock)
   const nextUnit = patch.unit ?? String(row.unit)
   const nextCategory = patch.category ?? (String(row.category) as Category)
+  const nextFreshness = patch.freshnessNote ?? String(row.freshness_note ?? 'Picked fresh · Terrace grown')
+  const nextHarvested = patch.harvestedAt ?? String(row.harvested_at ?? now)
 
   await db.execute({
-    sql: 'UPDATE listings SET name = ?, price = ?, stock = ?, unit = ?, category = ?, updated_at = ? WHERE id = ? AND owner_id = ?',
-    args: [nextName, nextPrice, nextStock, nextUnit, nextCategory, now, id, ownerId],
+    sql: 'UPDATE listings SET name = ?, price = ?, stock = ?, unit = ?, category = ?, freshness_note = ?, harvested_at = ?, updated_at = ? WHERE id = ? AND owner_id = ?',
+    args: [nextName, nextPrice, nextStock, nextUnit, nextCategory, nextFreshness, nextHarvested, now, id, ownerId],
   })
 
   return {
@@ -239,6 +266,8 @@ export async function updateGrowerListing(
     postcode: String(row.postcode),
     distance: null,
     image: String(row.image_url ?? ''),
+    freshnessNote: nextFreshness,
+    harvestedAt: nextHarvested,
   }
 }
 

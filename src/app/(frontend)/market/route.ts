@@ -7,6 +7,7 @@ import {
   searchNearbyMarketListings,
   updateGrowerListing,
 } from '@/lib/db/market-db'
+import { getGrowerRatingSummaryMap } from '@/lib/db/orders-db'
 import { approximate, calculateAge, categories, listingUnits, readPoint, textValue, validPostcode } from '@/lib/local-market'
 import type { MarketListing } from '@/payload-types'
 import { getPayload } from 'payload'
@@ -63,7 +64,19 @@ export async function POST(request: Request) {
       if (!pin && !validPostcode(postcode)) {
         return response({ error: 'Use your current location or a saved PIN code.' }, 400)
       }
-      const items = await searchNearbyMarketListings({ point: pin, postcode })
+      const [rawItems, ratingMap] = await Promise.all([
+        searchNearbyMarketListings({ point: pin, postcode }),
+        getGrowerRatingSummaryMap(),
+      ])
+      const items = rawItems.map((it) => {
+        const oid = (it as { ownerId?: string }).ownerId ?? ''
+        const rating = ratingMap[oid]
+        return {
+          ...it,
+          growerRatingAvg: rating?.avg ?? null,
+          growerRatingCount: rating?.count ?? 0,
+        }
+      })
       return response({ items })
     }
 
@@ -186,7 +199,7 @@ export async function PATCH(request: Request) {
     const id = textValue(body?.id)
     if (!id) return response({ error: 'Listing ID is required.' }, 400)
 
-    const patch: Partial<{ name: string; price: number; stock: number; unit: string }> = {}
+    const patch: Partial<{ name: string; price: number; stock: number; unit: string; freshnessNote: string; harvestedAt: string }> = {}
     if (body?.name !== undefined) {
       const name = textValue(body.name)
       if (!name || name.length > 90) return response({ error: 'Enter a valid listing name.' }, 400)
@@ -206,6 +219,10 @@ export async function PATCH(request: Request) {
       const unit = listingUnits.find((option) => option === body.unit)
       if (!unit) return response({ error: 'Select a valid unit.' }, 400)
       patch.unit = unit
+    }
+    if (body?.freshnessNote !== undefined) {
+      patch.freshnessNote = textValue(body.freshnessNote).slice(0, 90) || 'Picked fresh · Terrace grown'
+      patch.harvestedAt = new Date().toISOString()
     }
 
     const updated = await updateGrowerListing(id, String(user.id), patch)

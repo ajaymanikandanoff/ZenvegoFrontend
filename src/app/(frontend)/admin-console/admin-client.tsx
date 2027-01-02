@@ -30,6 +30,10 @@ type AdminUser = {
   addressProofType?: string
   drivingLicenceNumber?: string
   drivingLicenceExpiry?: string
+  dlExpiryStatus?: {
+    status: 'missing' | 'expired' | 'expiring_7d' | 'expiring_30d' | 'valid'
+    daysLeft: number | null
+  }
   aadhaarDocUrl?: string
   addressProofDocUrl?: string
   drivingLicenceDocUrl?: string
@@ -106,6 +110,7 @@ export function AdminConsoleClient() {
   const [googleSecretDraft, setGoogleSecretDraft] = useState('')
   const [users, setUsers] = useState<AdminUser[]>([])
   const [orders, setOrders] = useState<MarketOrder[]>([])
+  const [slaAlerts, setSlaAlerts] = useState<{ orderId: number; type: string; ageMins: number; reason: string }[]>([])
   const [simKm, setSimKm] = useState(5)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -125,6 +130,7 @@ export function AdminConsoleClient() {
         setSettings(data.settings)
         setUsers(data.users ?? [])
         setOrders(data.orders ?? [])
+        setSlaAlerts(data.slaAlerts ?? [])
       }
     } catch {
       setError('Couldn’t load Admin Console.')
@@ -261,6 +267,32 @@ export function AdminConsoleClient() {
     const data = await res.json()
     if (res.ok && data.redirectTo) {
       window.location.href = data.redirectTo
+    }
+  }
+
+  async function resolveIssue(orderId: number, resolutionStatus: 'resolved' | 'refunded') {
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      const res = await fetch('/admin-console/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'resolve-issue',
+          orderId,
+          resolutionStatus,
+          note: resolutionStatus === 'refunded' ? 'Approved refund / credit via Resolution Desk' : 'Ticket closed by Admin',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      setNotice(`Order #${orderId} ticket marked ${resolutionStatus}.`)
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resolve ticket.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -416,6 +448,26 @@ export function AdminConsoleClient() {
 
         {notice && <p role="status" className="rounded-2xl border-l-4 border-leaf bg-white p-4 text-sm font-bold">{notice}</p>}
         {error && <p role="alert" className="rounded-2xl border-l-4 border-harvest bg-white p-4 text-sm font-bold">{error}</p>}
+
+        {slaAlerts.length > 0 && (
+          <div className="rounded-3xl border-l-4 border-harvest bg-white p-4">
+            <p className="text-xs font-extrabold tracking-wider text-harvest uppercase">
+              SLA &amp; Resolution Radar ({slaAlerts.length} alert{slaAlerts.length === 1 ? '' : 's'})
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {slaAlerts.slice(0, 6).map((a) => (
+                <button
+                  key={`${a.orderId}-${a.type}`}
+                  type="button"
+                  onClick={() => setTab('fleet')}
+                  className="rounded-full border border-harvest/30 bg-harvest/10 px-3 py-1 text-xs font-bold text-forest"
+                >
+                  #{a.orderId} · {a.type === 'customer_issue' ? `Issue: ${a.reason}` : `${a.ageMins}m (${a.type.replace('_', ' ')})`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {tab === 'pricing' && (
           <div className="grid gap-6 lg:grid-cols-12">
@@ -692,6 +744,48 @@ export function AdminConsoleClient() {
               <LiveDeliveryMap pins={fleetPins} heightClass="h-[420px]" />
             </section>
             <section className="overflow-x-auto rounded-3xl border border-forest/10 bg-white p-6">
+              <h2 className="mb-4 font-editorial text-2xl font-semibold">Resolution Desk &amp; Customer Support Tickets</h2>
+              {orders.filter((o) => o.issueStatus && o.issueStatus !== 'none').length === 0 ? (
+                <p className="text-sm text-forest/75">No customer support tickets opened yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {orders
+                    .filter((o) => o.issueStatus && o.issueStatus !== 'none')
+                    .map((o) => (
+                      <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-forest/15 bg-cream p-4 text-sm">
+                        <div>
+                          <p className="font-bold">
+                            Order #{o.id} · <span className="uppercase text-harvest">{o.issueStatus}</span>
+                          </p>
+                          <p className="text-xs font-semibold text-forest/80">{o.issueReason}</p>
+                          {o.issueNote && <p className="text-xs text-forest/70">{o.issueNote}</p>}
+                        </div>
+                        {o.issueStatus === 'open' && (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void resolveIssue(o.id, 'refunded')}
+                              className={solid}
+                            >
+                              Approve Refund
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void resolveIssue(o.id, 'resolved')}
+                              className={light}
+                            >
+                              Close Ticket
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
+            </section>
+            <section className="overflow-x-auto rounded-3xl border border-forest/10 bg-white p-6">
               <h2 className="mb-4 font-editorial text-2xl font-semibold">All Orders &amp; Payout Splits</h2>
               <table className="w-full text-left text-sm">
                 <thead>
@@ -758,7 +852,19 @@ export function AdminConsoleClient() {
                       {u.aadhaarMasked && <div>Aadhaar: <strong>{u.aadhaarMasked}</strong> ({u.aadhaarPhone})</div>}
                       {u.addressProofType && <div>Proof: {u.addressProofType}</div>}
                       {u.drivingLicenceNumber && (
-                        <div>DL: <strong>{u.drivingLicenceNumber}</strong> (exp {u.drivingLicenceExpiry || '—'})</div>
+                        <div>
+                          DL: <strong>{u.drivingLicenceNumber}</strong> (exp {u.drivingLicenceExpiry || '—'})
+                          {u.dlExpiryStatus?.status === 'expired' && (
+                            <span className="ml-1.5 rounded bg-harvest/20 px-1.5 py-0.5 text-[10px] font-extrabold text-forest">
+                              EXPIRED · BLOCKED
+                            </span>
+                          )}
+                          {(u.dlExpiryStatus?.status === 'expiring_7d' || u.dlExpiryStatus?.status === 'expiring_30d') && (
+                            <span className="ml-1.5 rounded bg-harvest/15 px-1.5 py-0.5 text-[10px] font-extrabold text-harvest">
+                              Expires in {u.dlExpiryStatus.daysLeft}d
+                            </span>
+                          )}
+                        </div>
                       )}
                       <div className="flex flex-wrap gap-2">
                         {u.aadhaarDocUrl && <a href={u.aadhaarDocUrl} target="_blank" rel="noreferrer" className="text-teal underline">Aadhaar Doc ↗</a>}

@@ -99,6 +99,16 @@ function ProductInfo({
           <Icon name="pin" size={18} />
           {distanceLabel(item)}
         </p>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-full bg-leaf/20 px-2.5 py-0.5 font-bold text-teal">
+            {item.freshnessNote || 'Picked fresh · Terrace grown'}
+          </span>
+          {item.growerRatingAvg ? (
+            <span className="rounded-full bg-cream px-2.5 py-0.5 font-bold text-forest">
+              ★ {item.growerRatingAvg} ({item.growerRatingCount})
+            </span>
+          ) : null}
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button onClick={addToList} className={linkStyle}>
@@ -472,10 +482,20 @@ export function MarketBrowser({
                 <h2 className="text-lg leading-tight font-extrabold tracking-tight wrap-anywhere group-hover:text-teal">
                   {item.name}
                 </h2>
-                <p className="mt-1 text-sm wrap-anywhere">{item.grower}</p>
+                <p className="mt-1 text-sm wrap-anywhere">
+                  {item.grower}
+                  {item.growerRatingAvg ? (
+                    <span className="ml-1.5 font-bold text-teal">
+                      ★ {item.growerRatingAvg} ({item.growerRatingCount})
+                    </span>
+                  ) : null}
+                </p>
                 <p className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-teal">
                   <Icon name="pin" size={14} />
                   {distanceLabel(item)}
+                </p>
+                <p className="mt-1 text-[11px] font-semibold text-forest/70">
+                  {item.freshnessNote || 'Picked fresh · Terrace grown'}
                 </p>
               </button>
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2">

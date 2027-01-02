@@ -3,10 +3,10 @@ import config from '@payload-config'
 import { appAuth, currentAdminUser, storeAdminSession } from '@/lib/app-auth'
 import { ensureSeeded } from '@/lib/db/bootstrap'
 import { getAllPartnerStates } from '@/lib/db/delivery-db'
-import { getAllOrdersForAdmin } from '@/lib/db/orders-db'
+import { getAllOrdersForAdmin, resolveOrderIssue } from '@/lib/db/orders-db'
 import { getDeliveryPricingConfig, saveDeliveryPricingConfig } from '@/lib/db/pricing-db'
 import { getPlatformSettings, savePlatformSettings } from '@/lib/db/settings-db'
-import { calculateAge, maskAadhaar, type DeliveryPricingConfig } from '@/lib/local-market'
+import { calculateAge, getDlExpiryStatus, maskAadhaar, type DeliveryPricingConfig } from '@/lib/local-market'
 import { getPayload } from 'payload'
 
 const response = (data: object, status = 200) =>
@@ -57,6 +57,7 @@ export async function GET() {
         addressProofType: u.addressProofType ?? '',
         drivingLicenceNumber: u.drivingLicenceNumber ?? '',
         drivingLicenceExpiry: u.drivingLicenceExpiry ?? '',
+        dlExpiryStatus: getDlExpiryStatus(u.drivingLicenceExpiry),
         aadhaarDocUrl: u.aadhaarDocUrl ?? '',
         addressProofDocUrl: u.addressProofDocUrl ?? '',
         drivingLicenceDocUrl: u.drivingLicenceDocUrl ?? '',
@@ -65,6 +66,23 @@ export async function GET() {
         createdAt: u.createdAt,
       }
     })
+
+    const nowMs = Date.now()
+    const slaAlerts = orders
+      .filter((o) => {
+        const ageMins = (nowMs - new Date(o.createdAt).getTime()) / 60000
+        return (
+          o.issueStatus === 'open' ||
+          ((o.status === 'New order' || o.status === 'Delayed') && ageMins > 15) ||
+          (o.status === 'Picked up' && ageMins > 45)
+        )
+      })
+      .map((o) => ({
+        orderId: o.id,
+        type: o.issueStatus === 'open' ? 'customer_issue' : o.status === 'Picked up' ? 'transit_delay' : 'acceptance_sla',
+        ageMins: Math.round((nowMs - new Date(o.createdAt).getTime()) / 60000),
+        reason: o.issueReason || `Order #${o.id} (${o.status})`,
+      }))
 
     return response({
       authenticated: true,
@@ -80,6 +98,7 @@ export async function GET() {
       users,
       orders,
       partnerStates,
+      slaAlerts,
     })
   } catch {
     return response({ error: 'Couldn’t load Admin Console data.' }, 503)
@@ -207,6 +226,17 @@ export async function POST(request: Request) {
         overrideAccess: true,
       })
       return response({ user: { id: String(updated.id), kycStatus: updated.kycStatus, kycNotes: updated.kycNotes } })
+    }
+
+    if (body.action === 'resolve-issue') {
+      const orderId = Number(body.orderId)
+      const resolutionStatus = body.resolutionStatus === 'refunded' ? 'refunded' : 'resolved'
+      const note = typeof body.note === 'string' ? body.note.slice(0, 240) : 'Resolved by Admin'
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return response({ error: 'Order ID is required.' }, 400)
+      }
+      const order = await resolveOrderIssue({ orderId, resolutionStatus, note })
+      return response({ order })
     }
 
     if (body.action === 'impersonate-portal') {

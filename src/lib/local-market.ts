@@ -31,6 +31,10 @@ export type MarketItem = {
   stock: number
   postcode?: string
   point?: Point
+  harvestedAt?: string
+  freshnessNote?: string
+  growerRatingAvg?: number | null
+  growerRatingCount?: number
 }
 export const orderStatuses = [
   'New order',
@@ -90,9 +94,29 @@ export type MarketOrder = {
   totalTripKm?: number
   pricingSlabLabel?: string
   deliveryPartnerId?: string | null
+  pickupOtp?: string
+  deliveryOtp?: string
+  proofPhotoUrl?: string
+  extraQuoteStatus?: 'not_needed' | 'pending_customer' | 'approved'
+  customerRating?: number | null
+  partnerRating?: number | null
+  reviewComment?: string
+  issueStatus?: 'none' | 'open' | 'resolved' | 'refunded'
+  issueReason?: string
+  issueNote?: string
+  issuePhotoUrl?: string
   createdAt: string
   updatedAt: string
 }
+
+export const issueReasons = [
+  'Damaged or spoiled produce',
+  'Weight / quantity mismatch',
+  'Late delivery or missed slot',
+  'Missing item in bag',
+  'Delivery fee / >15 km quote dispute',
+] as const
+export type IssueReason = (typeof issueReasons)[number]
 export const addressProofTypes = [
   'Aadhaar Card',
   'Electricity / Utility Bill',
@@ -105,14 +129,34 @@ export type AddressProofType = (typeof addressProofTypes)[number]
 export const kycStatuses = ['pending', 'verified', 'rejected'] as const
 export type KycStatus = (typeof kycStatuses)[number]
 
-export const validAadhaar = (value: string) => /^\d{12}$/.test(value.replace(/[\s-]/g, ''))
+export const validAadhaar = (value: string) =>
+  /^\d{12}$/.test(value.replace(/[\s-]/g, '')) || /^XXXX-XXXX-\d{4}$/i.test(value.trim())
 export const normalizeAadhaar = (value: string) => value.replace(/[\s-]/g, '')
 export const maskAadhaar = (value: string) => {
+  const trimmed = value.trim().toUpperCase()
+  if (/^XXXX-XXXX-\d{4}$/.test(trimmed)) return trimmed
   const digits = normalizeAadhaar(value)
   return digits.length === 12 ? `XXXX-XXXX-${digits.slice(8)}` : ''
 }
 export const validDrivingLicence = (value: string) =>
   /^[A-Z]{2}[-\s]?\d{2}[-\s]?[A-Z0-9-\s]{6,15}$/i.test(value.trim())
+
+export function getDlExpiryStatus(expiryIso?: string | null): {
+  status: 'missing' | 'expired' | 'expiring_7d' | 'expiring_30d' | 'valid'
+  daysLeft: number | null
+} {
+  if (!expiryIso || !/^\d{4}-\d{2}-\d{2}$/.test(expiryIso)) {
+    return { status: 'missing', daysLeft: null }
+  }
+  const dt = new Date(`${expiryIso}T23:59:59Z`)
+  if (Number.isNaN(dt.getTime())) return { status: 'missing', daysLeft: null }
+  const diffMs = dt.getTime() - Date.now()
+  const daysLeft = Math.ceil(diffMs / 86_400_000)
+  if (daysLeft <= 0) return { status: 'expired', daysLeft: 0 }
+  if (daysLeft <= 7) return { status: 'expiring_7d', daysLeft }
+  if (daysLeft <= 30) return { status: 'expiring_30d', daysLeft }
+  return { status: 'valid', daysLeft }
+}
 
 export function calculateAge(dobIso: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dobIso)) return null
