@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zenvego Live Tracking Harness</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --zv-green: #15803d;
+      --zv-green-bright: #16a34a;
+      --zv-green-soft: #f0fdf4;
+      --zv-green-border: #bbf7d0;
+      --zv-amber: #d97706;
+      --zv-amber-soft: #fffbeb;
+      --zv-red: #dc2626;
+      --zv-red-soft: #fef2f2;
+      --zv-slate-900: #0f172a;
+      --zv-slate-700: #334155;
+      --zv-slate-500: #64748b;
+      --zv-slate-200: #e2e8f0;
+      --zv-slate-50: #f8fafc;
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--zv-slate-50);
+      color: var(--zv-slate-900);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: #fff;
+      border-bottom: 1px solid var(--zv-slate-200);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--zv-green);
+    }
+
+    .brand-badge {
+      background: var(--zv-green-soft);
+      border: 1px solid var(--zv-green-border);
+      color: var(--zv-green);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      background: var(--zv-slate-50);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--zv-slate-200);
+    }
+
+    .tab {
+      border: none;
+      background: transparent;
+      color: var(--zv-slate-700);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .tab.active {
+      background: var(--zv-green);
+      color: #fff;
+    }
+
+    .conn-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--zv-red-soft);
+      color: var(--zv-red);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .conn-pill.connected {
+      background: var(--zv-green-soft);
+      color: var(--zv-green);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      min-height: 0;
+    }
+
+    aside {
+      background: #fff;
+      border-right: 1px solid var(--zv-slate-200);
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      border: 1px solid var(--zv-slate-200);
+      border-radius: var(--radius);
+      padding: 12px;
+      background: #fff;
+    }
+
+    .card.green {
+      background: var(--zv-green-soft);
+      border-color: var(--zv-green-border);
+    }
+
+    .card.amber {
+      background: var(--zv-amber-soft);
+      border-color: #fde68a;
+    }
+
+    .card h3 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--zv-slate-500);
+      margin-bottom: 8px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--zv-slate-700);
+      margin-bottom: 4px;
+    }
+
+    select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--zv-slate-200);
+      border-radius: 6px;
+      font-size: 13px;
+      background: #fff;
+      margin-bottom: 10px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    button.btn {
+      border: 1px solid var(--zv-slate-200);
+      background: #fff;
+      color: var(--zv-slate-900);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.btn:hover { background: var(--zv-slate-50); }
+    button.btn.primary { background: var(--zv-green); color: #fff; border-color: var(--zv-green); }
+    button.btn.primary:hover { background: var(--zv-green-bright); }
+    button.btn.amber { background: var(--zv-amber); color: #fff; border-color: var(--zv-amber); }
+    button.btn.danger { background: var(--zv-red); color: #fff; border-color: var(--zv-red); }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .metric {
+      background: var(--zv-slate-50);
+      border: 1px solid var(--zv-slate-200);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .metric .label { font-size: 11px; color: var(--zv-slate-500); }
+    .metric .value { font-size: 16px; font-weight: 700; color: var(--zv-slate-900); margin-top: 2px; }
+
+    .status-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--zv-slate-200);
+      color: var(--zv-slate-700);
+    }
+
+    .status-badge.active { background: var(--zv-green-soft); color: var(--zv-green); border: 1px solid var(--zv-green-border); }
+    .status-badge.delivered { background: #dbeafe; color: #1d4ed8; }
+    .status-badge.cancelled { background: var(--zv-red-soft); color: var(--zv-red); }
+
+    .gps-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--zv-slate-200);
+      color: var(--zv-slate-700);
+    }
+
+    .gps-banner.on {
+      background: #dcfce7;
+      color: var(--zv-green);
+      border: 1px solid #86efac;
+    }
+
+    .log-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 8px;
+      height: 170px;
+      overflow-y: auto;
+      line-height: 1.45;
+    }
+
+    .log-entry { margin-bottom: 4px; border-bottom: 1px solid #1e293b; padding-bottom: 3px; }
+    .log-ev { color: #4ade80; font-weight: 700; }
+    .log-time { color: #94a3b8; margin-right: 6px; }
+
+    .fleet-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .fleet-table th, .fleet-table td {
+      text-align: left;
+      padding: 6px 4px;
+      border-bottom: 1px solid var(--zv-slate-200);
+    }
+
+    .fleet-table th { color: var(--zv-slate-500); font-size: 11px; }
+
+    #map { width: 100%; height: 100%; }
+
+    .hidden { display: none !important; }
+
+    .small-muted { font-size: 11px; color: var(--zv-slate-500); line-height: 1.4; }
+    .toggle-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      margin: 8px 0;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>🌿 Zenvego</span>
+      <span class="brand-badge">Tracking Engine Harness</span>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-role="CUSTOMER">Customer View</button>
+      <button class="tab" data-role="PARTNER">Delivery Partner Simulator</button>
+      <button class="tab" data-role="ADMIN">Admin Fleet View</button>
+    </div>
+
+    <div id="connPill" class="conn-pill">
+      <span class="dot"></span>
+      <span id="connText">Disconnected</span>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <!-- CUSTOMER VIEW -->
+      <section id="panel-CUSTOMER" class="role-panel">
+        <div class="card">
+          <h3>Customer Order Tracking</h3>
+          <label for="custOrderSelect">Select Order</label>
+          <select id="custOrderSelect"></select>
+          <div class="btn-row">
+            <button id="btnCustConnect" class="btn primary">Connect &amp; Track</button>
+            <button id="btnCustRefresh" class="btn">Reload Orders</button>
+          </div>
+        </div>
+
+        <div class="card green" style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong id="custOrderNum" style="font-size:14px;">—</strong>
+            <span id="custStatusBadge" class="status-badge">PENDING</span>
+          </div>
+          <p id="custItems" class="small-muted" style="margin-bottom:8px;">Select an order to connect to its private Socket.IO room.</p>
+          <div class="metrics">
+            <div class="metric"><div class="label">ETA</div><div class="value" id="custEta">—</div></div>
+            <div class="metric"><div class="label">Remaining</div><div class="value" id="custDist">—</div></div>
+            <div class="metric"><div class="label">Speed</div><div class="value" id="custSpeed">—</div></div>
+            <div class="metric"><div class="label">Partner</div><div class="value" id="custPartner" style="font-size:13px;">—</div></div>
+          </div>
+          <p id="custGeofence" class="small-muted" style="margin-top:8px;color:#15803d;font-weight:600;"></p>
+        </div>
+      </section>
+
+      <!-- DELIVERY PARTNER SIMULATOR -->
+      <section id="panel-PARTNER" class="role-panel hidden">
+        <div class="card">
+          <h3>Partner Device Connection</h3>
+          <label for="partnerSelect">Delivery Partner</label>
+          <select id="partnerSelect"></select>
+          <label for="partnerOrderSelect">Order for Lifecycle Triggers (Webhook)</label>
+          <select id="partnerOrderSelect"></select>
+          <div class="btn-row">
+            <button id="btnPartnerConnect" class="btn primary">Connect Device Socket</button>
+          </div>
+          <label class="toggle-line">
+            <input type="checkbox" id="chkRealGps" />
+            <span>Use Real Browser GPS (<code>navigator.geolocation.watchPosition</code>)</span>
+          </label>
+        </div>
+
+        <div id="gpsBanner" class="gps-banner" style="margin-top:12px;">
+          <span>GPS Polling Sensor</span>
+          <span id="gpsStateText">OFF (IDLE)</span>
+        </div>
+
+        <div class="card amber" style="margin-top:12px;">
+          <h3>Order Status Webhooks (Triggers Auto GPS ON/OFF)</h3>
+          <p class="small-muted" style="margin-bottom:8px;">
+            Fires real <code>POST /api/webhooks/orders/:id/*</code> events. Watch GPS automatically activate on <strong>ASSIGNED</strong> and shut off on <strong>DELIVERED / CANCELLED</strong>.
+          </p>
+          <div class="btn-row">
+            <button class="btn primary" data-wh="accept">1. Assign</button>
+            <button class="btn primary" data-wh="pickup">2. Pick Up</button>
+            <button class="btn amber" data-wh="dispatch">3. Out for Delivery</button>
+            <button class="btn" data-wh="deliver">4. Deliver (Stop)</button>
+            <button class="btn danger" data-wh="cancel">Cancel (Stop)</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px;">
+          <h3>Active Task Telemetry</h3>
+          <div class="metrics">
+            <div class="metric"><div class="label">Order</div><div class="value" id="ptOrder" style="font-size:13px;">—</div></div>
+            <div class="metric"><div class="label">Pings Sent</div><div class="value" id="ptPings">0</div></div>
+            <div class="metric"><div class="label">Remaining</div><div class="value" id="ptDist">—</div></div>
+            <div class="metric"><div class="label">ETA</div><div class="value" id="ptEta">—</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADMIN FLEET VIEW -->
+      <section id="panel-ADMIN" class="role-panel hidden">
+        <div class="card">
+          <h3>Admin Command Center</h3>
+          <div class="btn-row">
+            <button id="btnAdminConnect" class="btn primary">Connect Fleet Room</button>
+            <button id="btnAdminRefresh" class="btn">Refresh Fleet</button>
+          </div>
+          <div class="metrics" style="margin-top:10px;">
+            <div class="metric"><div class="label">Active Sessions</div><div class="value" id="admActive">0</div></div>
+            <div class="metric"><div class="label">Total Partners</div><div class="value" id="admTotal">0</div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px;">
+          <h3>Live Fleet</h3>
+          <table class="fleet-table">
+            <thead>
+              <tr><th>Partner</th><th>GPS</th><th>Order</th><th>ETA</th></tr>
+            </thead>
+            <tbody id="fleetBody">
+              <tr><td colspan="4" class="small-muted">Not connected</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- LIVE EVENT LOG -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <h3 style="margin:0;">Socket.IO Event Stream</h3>
+          <button id="btnClearLog" class="btn" style="padding:2px 6px;font-size:11px;">Clear</button>
+        </div>
+        <div id="eventLog" class="log-box"></div>
+      </div>
+    </aside>
+
+    <div id="map"></div>
+  </main>
+
+  <script>
+    const map = L.map('map').setView([12.9516, 77.6245], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    let currentRole = 'CUSTOMER';
+    let socket = null;
+    let currentToken = null;
+    let catalog = { orders: [], partners: [] };
+
+    // Map layers
+    let pickupMarker = null;
+    let dropoffMarker = null;
+    let riderMarker = null;
+    let trailLine = null;
+    let trailCoords = [];
+    const fleetMarkers = new Map();
+
+    // Partner GPS simulation / real watchPosition state
+    let simTimer = null;
+    let realWatchId = null;
+    let activeTask = null;
+    let simProgress = 0;
+    let pingsSent = 0;
+    let fleetMapState = new Map();
+
+    function makeIcon(label, bg) {
+      return L.divIcon({
+        className: 'zv-icon',
+        html: `<div style="background:${bg};color:#fff;font-size:11px;font-weight:700;padding:4px 7px;border-radius:999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${label}</div>`,
+        iconSize: [null, null],
+        iconAnchor: [16, 16]
+      });
+    }
+
+    function logEvent(name, detail) {
+      const box = document.getElementById('eventLog');
+      const time = new Date().toLocaleTimeString();
+      const row = document.createElement('div');
+      row.className = 'log-entry';
+      row.innerHTML = `<span class="log-time">${time}</span><span class="log-ev">${name}</span> ${detail}`;
+      box.prepend(row);
+      while (box.children.length > 60) box.removeChild(box.lastChild);
+    }
+
+    function setConnected(connected, text) {
+      const pill = document.getElementById('connPill');
+      pill.classList.toggle('connected', connected);
+      document.getElementById('connText').textContent = text || (connected ? 'Connected' : 'Disconnected');
+    }
+
+    function clearMap() {
+      [pickupMarker, dropoffMarker, riderMarker, trailLine].forEach(l => l && map.removeLayer(l));
+      pickupMarker = dropoffMarker = riderMarker = trailLine = null;
+      trailCoords = [];
+      fleetMarkers.forEach(m => map.removeLayer(m));
+      fleetMarkers.clear();
+    }
+
+    function statusClass(status) {
+      if (['ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(status)) return 'active';
+      if (status === 'DELIVERED') return 'delivered';
+      if (status === 'CANCELLED') return 'cancelled';
+      return '';
+    }
+
+    async function loadCatalog() {
+      const res = await fetch('/api/tracking/dev-catalog');
+      const data = await res.json();
+      if (!data.ok) return;
+      catalog = data;
+
+      const custSel = document.getElementById('custOrderSelect');
+      const ptOrderSel = document.getElementById('partnerOrderSelect');
+      const ptSel = document.getElementById('partnerSelect');
+
+      const prevCust = custSel.value;
+      const prevPtOrder = ptOrderSel.value;
+      const prevPt = ptSel.value;
+
+      custSel.innerHTML = data.orders.map(o =>
+        `<option value="${o.id}">${o.orderNumber} — ${o.customerName} (${o.status})</option>`
+      ).join('');
+
+      ptOrderSel.innerHTML = data.orders.map(o =>
+        `<option value="${o.id}">${o.orderNumber} — ${o.status}</option>`
+      ).join('');
+
+      ptSel.innerHTML = data.partners.map(p =>
+        `<option value="${p.id}">${p.name} (${p.vehicleType})</option>`
+      ).join('');
+
+      if (prevCust) custSel.value = prevCust;
+      if (prevPtOrder) ptOrderSel.value = prevPtOrder;
+      if (prevPt) ptSel.value = prevPt;
+    }
+
+    async function mintToken(sub, role, name) {
+      const res = await fetch('/api/tracking/dev-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sub, role, name })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error?.message || 'Token mint failed');
+      return data.token;
+    }
+
+    function disconnectSocket() {
+      stopGpsPolling();
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+      }
+      setConnected(false, 'Disconnected');
+    }
+
+    function stopGpsPolling() {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+      }
+      if (realWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(realWatchId);
+        realWatchId = null;
+      }
+      const banner = document.getElementById('gpsBanner');
+      banner.classList.remove('on');
+      document.getElementById('gpsStateText').textContent = 'OFF (IDLE)';
+      if (socket?.connected && currentRole === 'PARTNER') {
+        socket.emit('tracking:gps_status', { active: false, mode: 'SIMULATOR' });
+      }
+    }
+
+    function startGpsPolling(signal) {
+      stopGpsPolling();
+      activeTask = signal;
+      simProgress = 0;
+
+      const banner = document.getElementById('gpsBanner');
+      banner.classList.add('on');
+      document.getElementById('gpsStateText').textContent = 'ON — AUTO-TRIGGERED';
+      document.getElementById('ptOrder').textContent = signal.orderNumber;
+
+      // Render route endpoints on map
+      clearMap();
+      pickupMarker = L.marker([signal.pickup.lat, signal.pickup.lng], {
+        icon: makeIcon('🌱 Grower', '#d97706')
+      }).addTo(map).bindPopup(`<b>${signal.pickup.growerName}</b><br>${signal.pickup.address}`);
+
+      dropoffMarker = L.marker([signal.dropoff.lat, signal.dropoff.lng], {
+        icon: makeIcon('🏠 Customer', '#1d4ed8')
+      }).addTo(map).bindPopup(`<b>${signal.dropoff.customerName}</b><br>${signal.dropoff.address}`);
+
+      map.fitBounds([
+        [signal.pickup.lat, signal.pickup.lng],
+        [signal.dropoff.lat, signal.dropoff.lng]
+      ], { padding: [50, 50] });
+
+      const useReal = document.getElementById('chkRealGps').checked && navigator.geolocation;
+      if (useReal) {
+        logEvent('gps:start', `Using real browser watchPosition for ${signal.orderNumber}`);
+        socket.emit('tracking:gps_status', {
+          orderId: signal.orderId,
+          active: true,
+          permissionState: 'granted',
+          mode: 'WEB_WATCH_POSITION'
+        });
+        realWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            emitPartnerLocation(signal.orderId, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.speed, pos.coords.heading, 'mps');
+          },
+          (err) => logEvent('gps:error', err.message),
+          signal.config.webOptions
+        );
+      } else {
+        logEvent('gps:start', `Simulator auto-driving ${signal.orderNumber} (every 1.2s)`);
+        socket.emit('tracking:gps_status', {
+          orderId: signal.orderId,
+          active: true,
+          permissionState: 'granted',
+          mode: 'SIMULATOR'
+        });
+        let simClockMs = Date.now();
+        const emitStep = () => {
+          if (!activeTask) return;
+          simProgress = Math.min(1, simProgress + 0.025);
+          simClockMs += 9000; // ~9s virtual travel per 1.2s tick => realistic ~25 km/h urban speed
+          // Slight realistic curve along Bengaluru streets
+          const curve = Math.sin(simProgress * Math.PI) * 0.0022;
+          const lat = signal.pickup.lat + (signal.dropoff.lat - signal.pickup.lat) * simProgress + curve;
+          const lng = signal.pickup.lng + (signal.dropoff.lng - signal.pickup.lng) * simProgress - curve * 0.5;
+          emitPartnerLocation(signal.orderId, lat, lng, 8, 24, null, 'kmh', simClockMs);
+        };
+        emitStep();
+        simTimer = setInterval(emitStep, 1200);
+      }
+    }
+
+    function emitPartnerLocation(orderId, lat, lng, accuracy, speed, heading, speedUnit, timestampMs) {
+      if (!socket?.connected) return;
+      socket.emit('location:update', {
+        orderId, lat, lng, accuracy, speed, heading, speedUnit, timestamp: timestampMs || Date.now()
+      }, (ack) => {
+        if (ack?.accepted) {
+          pingsSent += 1;
+          document.getElementById('ptPings').textContent = pingsSent;
+          if (ack.data) {
+            document.getElementById('ptDist').textContent = `${ack.data.remainingDistanceM} m`;
+            document.getElementById('ptEta').textContent = ack.data.etaText;
+          }
+          if (!riderMarker) {
+            riderMarker = L.marker([lat, lng], { icon: makeIcon('🛵 You', '#15803d') }).addTo(map);
+          } else {
+            riderMarker.setLatLng([lat, lng]);
+          }
+          trailCoords.push([lat, lng]);
+          if (!trailLine) {
+            trailLine = L.polyline(trailCoords, { color: '#16a34a', weight: 4 }).addTo(map);
+          } else {
+            trailLine.setLatLngs(trailCoords);
+          }
+        }
+      });
+    }
+
+    function updateCustomerSnapshot(snap) {
+      document.getElementById('custOrderNum').textContent = snap.order.orderNumber;
+      const badge = document.getElementById('custStatusBadge');
+      badge.textContent = snap.order.status;
+      badge.className = `status-badge ${statusClass(snap.order.status)}`;
+      document.getElementById('custItems').textContent = snap.order.itemsSummary || snap.order.growerName;
+      document.getElementById('custPartner').textContent = snap.partner?.name || 'Unassigned';
+
+      clearMap();
+      pickupMarker = L.marker([snap.order.pickupLat, snap.order.pickupLng], {
+        icon: makeIcon('🌱 Grower', '#d97706')
+      }).addTo(map).bindPopup(snap.order.pickupAddress);
+
+      dropoffMarker = L.marker([snap.order.dropoffLat, snap.order.dropoffLng], {
+        icon: makeIcon('🏠 Dropoff', '#1d4ed8')
+      }).addTo(map).bindPopup(snap.order.dropoffAddress);
+
+      trailCoords = (snap.recentTrail || []).map(p => [p.lat, p.lng]);
+      if (trailCoords.length > 0) {
+        trailLine = L.polyline(trailCoords, { color: '#16a34a', weight: 4 }).addTo(map);
+      }
+
+      if (snap.liveLocation) {
+        applyCustomerLiveLocation(snap.liveLocation);
+      } else {
+        map.fitBounds([
+          [snap.order.pickupLat, snap.order.pickupLng],
+          [snap.order.dropoffLat, snap.order.dropoffLng]
+        ], { padding: [50, 50] });
+      }
+    }
+
+    function applyCustomerLiveLocation(loc) {
+      document.getElementById('custEta').textContent = loc.etaText;
+      document.getElementById('custDist').textContent = loc.remainingDistanceText;
+      document.getElementById('custSpeed').textContent = `${loc.speedKmh} km/h`;
+      document.getElementById('custPartner').textContent = loc.partnerName;
+
+      if (!riderMarker) {
+        riderMarker = L.marker([loc.lat, loc.lng], {
+          icon: makeIcon(`🛵 ${loc.partnerName.split(' ')[0]}`, '#15803d')
+        }).addTo(map);
+      } else {
+        riderMarker.setLatLng([loc.lat, loc.lng]);
+      }
+
+      trailCoords.push([loc.lat, loc.lng]);
+      if (!trailLine) {
+        trailLine = L.polyline(trailCoords, { color: '#16a34a', weight: 4 }).addTo(map);
+      } else {
+        trailLine.setLatLngs(trailCoords);
+      }
+    }
+
+    function renderFleet() {
+      const members = Array.from(fleetMapState.values());
+      const activeCount = members.filter(m => m.isTrackingActive).length;
+      document.getElementById('admActive').textContent = activeCount;
+      document.getElementById('admTotal').textContent = members.length;
+
+      const body = document.getElementById('fleetBody');
+      body.innerHTML = members.map(m => `
+        <tr>
+          <td><strong>${m.name}</strong><br><span class="small-muted">${m.vehicleType}</span></td>
+          <td><span class="status-badge ${m.isTrackingActive ? 'active' : ''}">${m.isTrackingActive ? 'ON' : 'OFF'}</span></td>
+          <td>${m.activeOrderNumber || '—'}</td>
+          <td>${m.etaText || '—'}</td>
+        </tr>
+      `).join('');
+
+      members.forEach(m => {
+        if (m.lat == null || m.lng == null) return;
+        const color = m.isTrackingActive ? '#15803d' : '#64748b';
+        const label = `🛵 ${m.name.split(' ')[0]}`;
+        if (!fleetMarkers.has(m.partnerId)) {
+          fleetMarkers.set(m.partnerId, L.marker([m.lat, m.lng], { icon: makeIcon(label, color) })
+            .addTo(map)
+            .bindPopup(`<b>${m.name}</b><br>Order: ${m.activeOrderNumber || 'Idle'}<br>ETA: ${m.etaText || '—'}`));
+        } else {
+          const marker = fleetMarkers.get(m.partnerId);
+          marker.setLatLng([m.lat, m.lng]);
+          marker.setIcon(makeIcon(label, color));
+        }
+      });
+    }
+
+    async function connectAsCustomer() {
+      disconnectSocket();
+      const orderId = document.getElementById('custOrderSelect').value;
+      const order = catalog.orders.find(o => o.id === orderId);
+      if (!order) return;
+
+      currentToken = await mintToken(order.customerId, 'CUSTOMER', order.customerName);
+      socket = io({ auth: { token: currentToken } });
+
+      socket.on('connect', () => {
+        setConnected(true, `Customer: ${order.customerName}`);
+        logEvent('socket:connect', `Joining order:${order.orderNumber}`);
+        socket.emit('order:join', { orderId }, (ack) => logEvent('order:join', JSON.stringify(ack)));
+      });
+      socket.on('order:snapshot', (snap) => {
+        logEvent('order:snapshot', `${snap.order.orderNumber} (${snap.order.status})`);
+        updateCustomerSnapshot(snap);
+      });
+      socket.on('order:location', (loc) => {
+        logEvent('order:location', `${loc.lat.toFixed(4)},${loc.lng.toFixed(4)} • ETA ${loc.etaText} • ${loc.remainingDistanceText}`);
+        applyCustomerLiveLocation(loc);
+      });
+      socket.on('order:status', (st) => {
+        logEvent('order:status', `${st.orderNumber} → ${st.status} (GPS ${st.isTrackingActive ? 'ON' : 'OFF'})`);
+        const badge = document.getElementById('custStatusBadge');
+        badge.textContent = st.status;
+        badge.className = `status-badge ${statusClass(st.status)}`;
+      });
+      socket.on('order:geofence', (ev) => {
+        logEvent('order:geofence', `${ev.type}: ${ev.message}`);
+        document.getElementById('custGeofence').textContent = `📍 ${ev.message}`;
+      });
+      socket.on('disconnect', () => setConnected(false, 'Disconnected'));
+    }
+
+    async function connectAsPartner() {
+      disconnectSocket();
+      pingsSent = 0;
+      document.getElementById('ptPings').textContent = '0';
+      const partnerId = document.getElementById('partnerSelect').value;
+      const partner = catalog.partners.find(p => p.id === partnerId);
+      if (!partner) return;
+
+      currentToken = await mintToken(partner.id, 'PARTNER', partner.name);
+      socket = io({ auth: { token: currentToken } });
+
+      socket.on('connect', () => {
+        setConnected(true, `Partner: ${partner.name}`);
+        logEvent('socket:connect', `Listening on partner:${partner.id} command room`);
+      });
+      socket.on('tracking:start', (signal) => {
+        logEvent('tracking:start', `AUTO-ON GPS for ${signal.orderNumber} (${signal.orderStatus})`);
+        startGpsPolling(signal);
+      });
+      socket.on('tracking:stop', (signal) => {
+        logEvent('tracking:stop', `AUTO-OFF GPS (${signal.reason}) • ${signal.summary.totalDistanceM}m, ${signal.summary.breadcrumbCount} pts`);
+        stopGpsPolling();
+      });
+      socket.on('disconnect', () => {
+        stopGpsPolling();
+        setConnected(false, 'Disconnected');
+      });
+    }
+
+    async function connectAsAdmin() {
+      disconnectSocket();
+      clearMap();
+      currentToken = await mintToken('admin-hq-01', 'ADMIN', 'Zenvego Ops');
+      socket = io({ auth: { token: currentToken } });
+
+      socket.on('connect', () => {
+        setConnected(true, 'Admin Fleet HQ');
+        logEvent('socket:connect', 'Joined admin:fleet global room');
+      });
+      socket.on('fleet:snapshot', (snap) => {
+        logEvent('fleet:snapshot', `${snap.partners.length} partners, ${snap.activeSessions} active`);
+        fleetMapState.clear();
+        snap.partners.forEach(p => fleetMapState.set(p.partnerId, p));
+        renderFleet();
+      });
+      socket.on('fleet:location', (loc) => {
+        logEvent('fleet:location', `${loc.partnerName} (${loc.orderNumber}) ETA ${loc.etaText}`);
+        const cur = fleetMapState.get(loc.partnerId) || { partnerId: loc.partnerId, name: loc.partnerName, vehicleType: 'E_BIKE' };
+        fleetMapState.set(loc.partnerId, {
+          ...cur,
+          isTrackingActive: true,
+          activeOrderNumber: loc.orderNumber,
+          lat: loc.lat,
+          lng: loc.lng,
+          etaText: loc.etaText,
+        });
+        renderFleet();
+      });
+      socket.on('fleet:status', (st) => {
+        logEvent('fleet:status', `${st.orderNumber} → ${st.status} (GPS ${st.isTrackingActive ? 'ON' : 'OFF'})`);
+        if (st.partnerId && fleetMapState.has(st.partnerId)) {
+          const cur = fleetMapState.get(st.partnerId);
+          fleetMapState.set(st.partnerId, { ...cur, isTrackingActive: st.isTrackingActive, activeOrderNumber: st.isTrackingActive ? st.orderNumber : null, etaText: st.isTrackingActive ? cur.etaText : null });
+          renderFleet();
+        }
+      });
+      socket.on('disconnect', () => setConnected(false, 'Disconnected'));
+    }
+
+    async function triggerWebhook(action) {
+      const orderId = document.getElementById('partnerOrderSelect').value;
+      const partnerId = document.getElementById('partnerSelect').value;
+      if (!currentToken) {
+        currentToken = await mintToken(partnerId, 'PARTNER', 'Partner');
+      }
+      const res = await fetch(`/api/webhooks/orders/${orderId}/${action}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${currentToken}`
+        },
+        body: JSON.stringify(action === 'accept' ? { partnerId } : {})
+      });
+      const data = await res.json();
+      logEvent(`webhook:${action}`, data.ok ? `${data.order.status} (tracking: ${data.trackingAction})` : (data.error?.message || 'error'));
+      await loadCatalog();
+    }
+
+    // Wire UI events
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentRole = btn.dataset.role;
+        document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === btn));
+        document.querySelectorAll('.role-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`panel-${currentRole}`).classList.remove('hidden');
+        disconnectSocket();
+        clearMap();
+      });
+    });
+
+    document.getElementById('btnCustConnect').addEventListener('click', connectAsCustomer);
+    document.getElementById('btnCustRefresh').addEventListener('click', loadCatalog);
+    document.getElementById('btnPartnerConnect').addEventListener('click', connectAsPartner);
+    document.getElementById('btnAdminConnect').addEventListener('click', connectAsAdmin);
+    document.getElementById('btnAdminRefresh').addEventListener('click', () => socket?.emit('fleet:join'));
+    document.getElementById('btnClearLog').addEventListener('click', () => { document.getElementById('eventLog').innerHTML = ''; });
+    document.querySelectorAll('[data-wh]').forEach(btn => {
+      btn.addEventListener('click', () => triggerWebhook(btn.dataset.wh));
+    });
+
+    loadCatalog();
+  </script>
+</body>
+</html>
