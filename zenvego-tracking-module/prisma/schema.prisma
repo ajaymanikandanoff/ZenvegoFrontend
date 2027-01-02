@@ -1,0 +1,132 @@
+// Zenvego Real-Time Delivery Tracking Module
+// Local default: SQLite (zero external setup).
+// Production swap: change provider to "postgresql" and set DATABASE_URL to your Postgres/PostGIS DSN.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model DeliveryPartner {
+  id               String   @id @default(cuid())
+  name             String
+  phone            String   @unique
+  vehicleType      String   @default("E_BIKE") // E_BIKE | SCOOTER | BICYCLE | VAN
+  vehicleNumber    String?
+  isOnline         Boolean  @default(false)
+  isTrackingActive Boolean  @default(false)
+  activeOrderId    String?
+  lastLat          Float?
+  lastLng          Float?
+  lastHeading      Float?
+  lastSpeedKmh     Float?
+  lastAccuracyM    Float?
+  lastSeenAt       DateTime?
+  fcmToken         String?  // Hook for Android/iOS wake-up push to start foreground GPS service
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  orders           Order[]
+  sessions         TrackingSession[]
+  breadcrumbs      LocationBreadcrumb[]
+
+  @@index([isOnline, isTrackingActive])
+}
+
+model Order {
+  id             String   @id @default(cuid())
+  orderNumber    String   @unique
+  customerId     String
+  customerName   String   @default("Zenvego Customer")
+  growerName     String   @default("Local Grower")
+  partnerId      String?
+  // Order status lifecycle: PENDING | ASSIGNED | PICKED_UP | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
+  status         String   @default("PENDING")
+  itemsSummary   String?  // e.g. "Organic Tomatoes 1kg, Fresh Mint, Baby Spinach"
+  pickupAddress  String
+  pickupLat      Float
+  pickupLng      Float
+  dropoffAddress String
+  dropoffLat     Float
+  dropoffLng     Float
+  assignedAt     DateTime?
+  pickedUpAt     DateTime?
+  dispatchedAt   DateTime?
+  deliveredAt    DateTime?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  partner        DeliveryPartner?     @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  sessions       TrackingSession[]
+  breadcrumbs    LocationBreadcrumb[]
+
+  @@index([customerId])
+  @@index([partnerId, status])
+  @@index([status])
+}
+
+model TrackingSession {
+  id              String   @id @default(cuid())
+  orderId         String
+  partnerId       String
+  // Session status: ACTIVE | PAUSED | COMPLETED | CANCELLED
+  status          String   @default("ACTIVE")
+  startTrigger    String   @default("ASSIGNED")
+  stopReason      String?
+  startedAt       DateTime @default(now())
+  endedAt         DateTime?
+  durationSeconds Int?
+  totalDistanceM  Float    @default(0)
+  averageSpeedKmh Float    @default(0)
+  breadcrumbCount Int      @default(0)
+  startLat        Float?
+  startLng        Float?
+  endLat          Float?
+  endLng          Float?
+  lastKnownLat    Float?
+  lastKnownLng    Float?
+  lastRemainingM  Float?
+  lastEtaSeconds  Int?
+  arrivedPickup   Boolean  @default(false)
+  arrivingSoon    Boolean  @default(false)
+  updatedAt       DateTime @updatedAt
+
+  order           Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  partner         DeliveryPartner      @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  breadcrumbs     LocationBreadcrumb[]
+
+  @@index([orderId, status])
+  @@index([partnerId, status])
+  @@index([status])
+}
+
+model LocationBreadcrumb {
+  id         Int      @id @default(autoincrement())
+  sessionId  String
+  orderId    String
+  partnerId  String
+  lat        Float
+  lng        Float
+  heading    Float?
+  speedKmh   Float?
+  accuracyM  Float?
+  remainingM Float?
+  etaSeconds Int?
+  source     String   @default("SOCKET") // SOCKET | HTTP_FALLBACK
+  recordedAt DateTime
+  createdAt  DateTime @default(now())
+
+  session    TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  partner    DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, recordedAt])
+  @@index([orderId, recordedAt])
+  @@index([partnerId, recordedAt])
+}
