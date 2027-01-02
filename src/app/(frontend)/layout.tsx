@@ -1,5 +1,12 @@
 import React from "react"
 import type { Metadata } from "next"
+import {
+  Fraunces,
+  Noto_Sans_Devanagari,
+  Noto_Sans_Tamil,
+  Noto_Sans_Telugu,
+  Plus_Jakarta_Sans,
+} from "next/font/google"
 import Script from "next/script"
 import { BodyCustomCode, renderHeadCustomCode } from "@/lib/make-custom-code"
 import {
@@ -7,6 +14,17 @@ import {
   sanitizeHtmlAttribute,
 } from "@/lib/make-site-settings"
 import "./styles.css"
+
+const displayFace = Fraunces({
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  axes: ["opsz"],
+  variable: "--zen-display",
+})
+const bodyFace = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--zen-body" })
+const tamil = Noto_Sans_Tamil({ preload: false, variable: "--zen-tamil" })
+const telugu = Noto_Sans_Telugu({ preload: false, variable: "--zen-telugu" })
+const devanagari = Noto_Sans_Devanagari({ preload: false, variable: "--zen-devanagari" })
 
 const defaultTitle = "Zenvego | Your Neighbourhood Market"
 const title = makeSiteSettings.title ?? defaultTitle
@@ -53,7 +71,10 @@ export default function RootLayout({
   const customScripts = makeSiteSettings.customScripts
 
   return (
-    <html lang={language}>
+    <html
+      lang={language}
+      className={`${displayFace.variable} ${bodyFace.variable} ${tamil.variable} ${telugu.variable} ${devanagari.variable}`}
+    >
       <head>
         {renderHeadCustomCode(customScripts?.headStart, "head-start")}
         {renderHeadCustomCode(customScripts?.headEnd, "head-end")}

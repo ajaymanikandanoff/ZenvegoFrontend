@@ -1,4 +1,5 @@
 import type { Access, CollectionConfig } from 'payload'
+import { listLimit } from '@/lib/local-market'
 
 const isAdmin: Access = ({ req }) => req.user?.collection === 'admins'
 const ownAccount: Access = ({ req }) => {
@@ -12,32 +13,56 @@ export const Users: CollectionConfig = {
   auth: { tokenExpiration: 60 * 60 * 8, maxLoginAttempts: 5, lockTime: 10 * 60 * 1000 },
   access: {
     admin: () => false,
-    create: ({ req }) => req.user?.collection === 'admins' || (!req.user && req.context?.customerSignup === true),
+    create: ({ req }) =>
+      req.user?.collection === 'admins' || (!req.user && req.context?.customerSignup === true),
     read: ownAccount,
-    update: (args) => args.req.user?.collection === 'admins' || args.req.context?.accountForm === true && ownAccount(args),
+    update: (args) =>
+      args.req.user?.collection === 'admins' ||
+      (args.req.context?.accountForm === true && ownAccount(args)),
     delete: isAdmin,
   },
   fields: [
     { name: 'name', type: 'text', maxLength: 100 },
     { name: 'phone', type: 'text', maxLength: 16 },
     {
-    name: 'roles',
-    type: 'select',
-    hasMany: true,
-    required: true,
-    defaultValue: ['customer'],
-    options: [
-      { label: 'Customer', value: 'customer' },
-      { label: 'Home Grower', value: 'grower' },
-      { label: 'Delivery Partner', value: 'delivery' },
-    ],
-    access: {
-      create: ({ req }) => req.user?.collection === 'admins',
-      update: ({ req }) => req.user?.collection === 'admins',
+      name: 'shoppingList',
+      type: 'array',
+      maxRows: listLimit,
+      admin: { hidden: true },
+      access: {
+        create: () => false,
+        update: ({ req }) =>
+          req.user?.collection === 'users' &&
+          req.user.roles.includes('customer') &&
+          req.context.listForm === true,
+      },
+      fields: [
+        { name: 'name', type: 'text', maxLength: 90 },
+        { name: 'amount', type: 'text', maxLength: 30 },
+        { name: 'done', type: 'checkbox', defaultValue: false },
+      ],
     },
-    hooks: {
-      beforeValidate: [({ value, operation, req }) => operation === 'create' && req.user?.collection !== 'admins' ? ['customer'] : value],
-    },
+    {
+      name: 'roles',
+      type: 'select',
+      hasMany: true,
+      required: true,
+      defaultValue: ['customer'],
+      options: [
+        { label: 'Customer', value: 'customer' },
+        { label: 'Home Grower', value: 'grower' },
+        { label: 'Delivery Partner', value: 'delivery' },
+      ],
+      access: {
+        create: ({ req }) => req.user?.collection === 'admins',
+        update: ({ req }) => req.user?.collection === 'admins',
+      },
+      hooks: {
+        beforeValidate: [
+          ({ value, operation, req }) =>
+            operation === 'create' && req.user?.collection !== 'admins' ? ['customer'] : value,
+        ],
+      },
     },
   ],
 }

@@ -1,15 +1,21 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-@import "tailwindcss";
+@import 'tailwindcss';
+
+@theme inline {
+  --font-sans:
+    var(--zen-body), var(--zen-tamil), var(--zen-telugu), var(--zen-devanagari), sans-serif;
+  --font-editorial:
+    var(--zen-display), var(--zen-tamil), var(--zen-telugu), var(--zen-devanagari), Georgia, serif;
+}
 
 @theme {
-  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Tamil', sans-serif;
-  --font-editorial: 'Fraunces', Georgia, serif;
-  --color-cream: #F9F8F3;
-  --color-teal: #005F56;
-  --color-leaf: #76B82A;
-  --color-foliage: #1F8A4C;
-  --color-harvest: #F37021;
-  --color-forest: #0A3631;
+  --color-cream: #f9f8f3;
+  --color-teal: #005f56;
+  --color-leaf: #76b82a;
+  --color-foliage: #1f8a4c;
+  --color-harvest: #f37021;
+  --color-forest: #0a3631;
+  --animate-reveal: reveal 0.32s cubic-bezier(0.2, 0.75, 0.25, 1);
+  --animate-drawer: drawer 0.3s cubic-bezier(0.2, 0.75, 0.25, 1);
 }
 
 @layer base {
@@ -18,20 +24,61 @@
     outline-offset: 3px;
   }
 
-  button:not(:disabled) { cursor: pointer; }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawer {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 
 @keyframes scoot {
-  0% { transform: translate(225px, 215px); }
-  31% { transform: translate(303px, 171px); }
-  46% { transform: translate(302px, 135px); }
-  63% { transform: translate(358px, 135px); }
-  88%, 100% { transform: translate(438px, 147px); }
+  0% {
+    transform: translate(225px, 215px);
+  }
+  31% {
+    transform: translate(303px, 171px);
+  }
+  46% {
+    transform: translate(302px, 135px);
+  }
+  63% {
+    transform: translate(358px, 135px);
+  }
+  88%,
+  100% {
+    transform: translate(438px, 147px);
+  }
 }
 
 @keyframes mic-pulse {
-  0% { box-shadow: 0 0 0 0 #76B82A; }
-  70%, 100% { box-shadow: 0 0 0 6px transparent; }
+  0% {
+    box-shadow: 0 0 0 0 #76b82a;
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
 }
 
 .figma-custom-code-fragment {
@@ -48,7 +95,9 @@
   background: #111827;
   color: #fff;
   padding: 8px 12px;
-  font: 600 14px/1.2 system-ui, sans-serif;
+  font:
+    600 14px/1.2 system-ui,
+    sans-serif;
   text-decoration: none;
 }
 
