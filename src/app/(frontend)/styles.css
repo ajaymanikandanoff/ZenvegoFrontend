@@ -109,3 +109,23 @@
   --zen-display: var(--zen-portal);
   --color-harvest: #ea6e30;
 }
+
+.zen-entry :lang(ta) {
+  --entry-script: var(--zen-tamil);
+}
+.zen-entry :lang(te) {
+  --entry-script: var(--zen-telugu);
+}
+.zen-entry :lang(hi) {
+  --entry-script: var(--zen-devanagari);
+}
+
+.zen-entry :is(:lang(ta), :lang(te), :lang(hi)) {
+  font-family: var(--entry-script), var(--zen-body), sans-serif;
+  letter-spacing: 0;
+  line-height: 1.55;
+}
+
+.zen-entry :is(h1, h2, h3):is(:lang(ta), :lang(te), :lang(hi)) {
+  font-weight: 600;
+}

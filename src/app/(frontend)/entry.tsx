@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Dashboard } from './dashboard'
-import { Brand, Icon, Modal, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
+import { Brand, Icon, Modal, light, linkStyle, solid } from './market-ui'
 
 const portals = {
   customer: { name: 'Customer', href: '/', icon: 'basket' },
@@ -69,9 +69,9 @@ function readRoles(value: unknown): Portal[] {
 export function Entry({ portal }: { portal: Portal }) {
   const [language, setLanguage] = useState<Language>('en')
   const [signup, setSignup] = useState(false)
-  const [otpPreview, setOtpPreview] = useState(false)
+  const [review, setReview] = useState(false)
   const [signupEmail, setSignupEmail] = useState('')
-  const otpHeading = useRef<HTMLHeadingElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
   const [shown, setShown] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -83,12 +83,21 @@ export function Entry({ portal }: { portal: Portal }) {
   const check = useRef<AbortController | null>(null)
   const isCustomer = portal === 'customer'
   const creating = isCustomer && signup
-  const [, welcome, signIn, emailLabel, passwordLabel, , createLabel, , passwordHint] =
-    languages[language]
+  const [
+    ,
+    welcome,
+    signIn,
+    emailLabel,
+    passwordLabel,
+    newLabel,
+    createLabel,
+    existingLabel,
+    passwordHint,
+  ] = languages[language]
 
   useEffect(() => {
-    if (otpPreview) otpHeading.current?.focus()
-  }, [otpPreview])
+    if (review) backButton.current?.focus()
+  }, [review])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -108,13 +117,15 @@ export function Entry({ portal }: { portal: Portal }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
-    const fields = new FormData(event.currentTarget)
-    if (creating && !otpPreview) {
-      setSignupEmail(String(fields.get('email')))
-      setOtpPreview(true)
+    if (signup && !review) {
+      if (isCustomer) setSignupEmail(String(new FormData(event.currentTarget).get('email')))
+      setShown(false)
+      setReview(true)
       setError('')
       return
     }
+    if (signup && !isCustomer) return preview()
+    const fields = new FormData(event.currentTarget)
     check.current?.abort()
     setError('')
     setPending(true)
@@ -164,6 +175,7 @@ export function Entry({ portal }: { portal: Portal }) {
       setError('')
       setLoginOpen(false)
       setActive(portal)
+      setReview(false)
       setSignup(false)
       setShown(false)
       window.scrollTo(0, 0)
@@ -172,27 +184,10 @@ export function Entry({ portal }: { portal: Portal }) {
     }
   }
 
-  const languagePicker = (
-    <label className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-teal">
-      <Icon name="globe" size={17} />
-      <span className="sr-only">Sign-in language</span>
-      <select
-        value={language}
-        onChange={(event) => setLanguage(event.target.value as Language)}
-        className="min-h-10 bg-transparent"
-      >
-        {(Object.keys(languages) as Language[]).map((code) => (
-          <option lang={code} key={code} value={code}>
-            {languages[code][0]}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
+  const languagePicker = <LanguagePicker language={language} change={setLanguage} />
   function switchMode(create: boolean) {
     setSignup(create)
-    setOtpPreview(false)
-    setSignupEmail('')
+    setReview(false)
     setError('')
     setShown(false)
   }
@@ -201,258 +196,270 @@ export function Entry({ portal }: { portal: Portal }) {
     setPartnerLogin(false)
     window.scrollTo(0, 0)
   }
-  const partnerSignup = !isCustomer && signup
+  const details = {
+    en: ['Your details', 'Garden & verification', 'Vehicle & verification', 'Review your details'],
+    ta: [
+      'உங்கள் விவரங்கள்',
+      'தோட்டம் மற்றும் சரிபார்ப்பு',
+      'வாகனம் மற்றும் சரிபார்ப்பு',
+      'உங்கள் விவரங்களைச் சரிபார்க்கவும்',
+    ],
+    te: ['మీ వివరాలు', 'తోట మరియు ధృవీకరణ', 'వాహనం మరియు ధృవీకరణ', 'మీ వివరాలను సరిచూడండి'],
+    hi: ['आपकी जानकारी', 'बगीचा और सत्यापन', 'वाहन और सत्यापन', 'अपनी जानकारी जाँचें'],
+  }[language]
+  const heading = !signup
+    ? welcome
+    : details[!review ? 0 : portal === 'grower' ? 1 : portal === 'delivery' ? 2 : 3]
+  const input =
+    'mt-2 block h-12 w-full min-w-0 rounded-[10px] border border-forest/25 bg-white px-3.5 text-base font-medium placeholder:font-normal placeholder:text-forest/50 focus:border-teal'
+  const label = 'block text-sm font-semibold'
   const form = (
     <div lang={language} className="min-w-0 wrap-anywhere">
-      <div
-        role="group"
-        aria-label="Account options"
-        className={`grid grid-cols-2 rounded-full p-1 ${isCustomer ? 'bg-white' : 'bg-cream'}`}
-      >
-        {[signIn, createLabel].map((name, i) => (
-          <button
-            key={i}
-            type="button"
-            aria-pressed={signup === Boolean(i)}
-            disabled={pending}
-            onClick={() => switchMode(Boolean(i))}
-            className={`min-h-11 rounded-full px-2 py-2 text-[13px] font-bold transition-colors sm:text-sm ${signup === Boolean(i) ? 'bg-forest text-cream shadow-sm' : 'text-teal hover:bg-teal/5'}`}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      <div className={`flex items-center justify-between gap-2 ${isCustomer ? 'mt-2' : 'mt-6'}`}>
-        <span className="inline-flex items-center gap-2 rounded-full bg-leaf/15 px-3 py-1.5 text-xs font-bold text-teal">
-          <Icon name={portals[portal].icon} size={16} />
+      <div className="flex items-center justify-between gap-2">
+        <p lang="en" className="text-sm font-bold text-teal">
           {portals[portal].name}
-        </span>
+          {signup && (
+            <span className="font-medium text-forest/70"> · Step {review ? 2 : 1} of 2</span>
+          )}
+        </p>
         {isCustomer && languagePicker}
       </div>
       {!isCustomer && (
-        <h1 className="mt-4 font-editorial text-[38px] leading-[1.06] font-semibold tracking-[-.045em] lg:text-[44px]">
-          {signup ? createLabel : welcome}
+        <h1 className="mt-3 font-editorial text-[44px] leading-[1.05] font-semibold tracking-[-.045em] lg:text-[52px]">
+          {heading}
         </h1>
       )}
-      {partnerSignup ? (
-        <section className="mt-3 space-y-5">
-          <p className="text-sm leading-relaxed">
-            Zenvego sets up partner accounts directly. Contact the onboarding team to get started.
-          </p>
-          <ol className="space-y-4 rounded-2xl bg-cream p-4 text-sm leading-relaxed">
-            {[
-              'You must be at least 18 years old.',
-              portal === 'grower'
-                ? 'Prepare proof of identity and your garden’s pickup address.'
-                : 'Prepare proof of identity and a valid driving licence.',
-              'Once your account is ready, sign in with your registered email.',
-            ].map((text, i) => (
-              <li key={i} className="flex items-start gap-3">
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-teal/10 text-xs font-bold text-teal">
-                  {i + 1}
-                </span>
-                {text}
-              </li>
-            ))}
-          </ol>
-          <button type="button" className={`${solid} w-full`} onClick={preview}>
-            Preview {portal === 'grower' ? 'grower' : 'delivery'} dashboard
-            <Icon name="arrow" size={18} />
-          </button>
-        </section>
-      ) : (
-        <>
-          <p className="mt-1 text-sm leading-relaxed text-forest/75">
-            {creating
-              ? 'Shop from local growers with a customer account.'
-              : isCustomer
-                ? 'Sign in to see local listings and save your shopping list.'
-                : 'Sign in with your registered partner email.'}
-          </p>
-          <form
-            key={String(creating)}
-            aria-label={`${portals[portal].name} ${creating ? 'signup' : 'sign in'}`}
-            onSubmit={submit}
-            className="mt-5 space-y-3.5 sm:mt-6"
-          >
-            <div hidden={creating && otpPreview} className="space-y-3.5">
-              <label className="block text-sm font-bold">
-                {emailLabel}
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete={creating ? 'email' : 'username'}
-                  required
-                  maxLength={254}
-                  placeholder="you@example.com"
-                  className={`${fieldStyle} mt-2`}
-                />
-              </label>
-              {creating && (
-                <label className="block text-sm font-bold">
-                  Mobile number (+91)
-                  <input
-                    name="phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel-national"
-                    required
-                    pattern="[6-9][0-9]{9}"
-                    maxLength={10}
-                    placeholder="10-digit mobile number"
-                    className={`${fieldStyle} mt-2`}
-                  />
-                  <span className="mt-1 block text-sm font-normal">
-                    Preview only. This number isn’t submitted; you can save a delivery number in
-                    your profile.
-                  </span>
-                </label>
-              )}
-              <div>
-                <label htmlFor="entry-password" className="text-sm font-bold">
-                  {passwordLabel}
-                </label>
-                <div className="relative mt-1.5">
-                  <input
-                    key={String(creating)}
-                    id="entry-password"
-                    name="password"
-                    type={shown ? 'text' : 'password'}
-                    aria-describedby={creating ? 'password-hint' : undefined}
-                    autoComplete={creating ? 'new-password' : 'current-password'}
-                    required
-                    minLength={creating ? 12 : undefined}
-                    maxLength={128}
-                    className={`${fieldStyle} block pr-[74px]`}
-                  />
-                  <button
-                    type="button"
-                    aria-label={shown ? 'Hide password' : 'Show password'}
-                    aria-pressed={shown}
-                    onClick={() => setShown(!shown)}
-                    className="absolute top-0.5 right-1 min-h-11 min-w-14 rounded px-2 text-sm font-bold text-teal underline decoration-teal/45 underline-offset-3"
-                  >
-                    {shown ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-                {creating && (
-                  <p id="password-hint" className="mt-1.5 text-sm">
-                    {passwordHint}
-                  </p>
-                )}
-              </div>
+      {signup && (
+        <p className="mt-3 text-sm leading-relaxed text-forest/75">
+          {isCustomer
+            ? 'Only your email and password are saved. You can add your name and phone to your profile later.'
+            : 'Preview only. Use sample details. The Zenvego team sets up partner accounts.'}
+        </p>
+      )}
+      <form
+        key={String(signup)}
+        aria-label={`${portals[portal].name} ${signup ? 'signup' : 'sign in'}`}
+        onSubmit={submit}
+        className="mt-6 space-y-5"
+      >
+        <fieldset hidden={review} className="min-w-0 space-y-4">
+          {signup && (
+            <label className={label}>
+              Full name
+              <input
+                required
+                pattern=".*\S.*"
+                autoComplete={isCustomer ? 'name' : 'off'}
+                className={input}
+              />
+            </label>
+          )}
+          <label className={label}>
+            {emailLabel}
+            <input
+              className={input}
+              type="email"
+              name="email"
+              required
+              maxLength={254}
+              placeholder="you@example.com"
+              autoComplete={signup ? (isCustomer ? 'email' : 'off') : 'username'}
+            />
+          </label>
+          {signup && (
+            <label className={label}>
+              Mobile number (+91)
+              <input
+                required
+                autoComplete={isCustomer ? 'tel-national' : 'off'}
+                type="tel"
+                inputMode="numeric"
+                pattern="[6-9][0-9]{9}"
+                maxLength={10}
+                placeholder="10-digit mobile number"
+                className={input}
+              />
+            </label>
+          )}
+          <div>
+            <label htmlFor="entry-password" className={label}>
+              {passwordLabel}
+            </label>
+            <div className="relative">
+              <input
+                id="entry-password"
+                name="password"
+                required
+                minLength={signup ? 12 : undefined}
+                maxLength={128}
+                aria-describedby={signup ? 'password-hint' : undefined}
+                type={shown ? 'text' : 'password'}
+                autoComplete={signup ? 'new-password' : 'current-password'}
+                className={`${input} pr-20`}
+              />
+              <button
+                type="button"
+                aria-label={shown ? 'Hide password' : 'Show password'}
+                aria-pressed={shown}
+                onClick={() => setShown(!shown)}
+                className="absolute inset-y-0 right-0 px-4 text-sm font-bold text-teal"
+              >
+                {shown ? 'Hide' : 'Show'}
+              </button>
             </div>
-            {creating && otpPreview && (
-              <section
-                aria-labelledby="otp-preview-title"
-                className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4"
-              >
-                <h3
-                  ref={otpHeading}
-                  tabIndex={-1}
-                  id="otp-preview-title"
-                  className="text-base font-extrabold text-teal"
-                >
-                  Step 2 of 2 · Email verification preview
-                </h3>
-                <p className="text-sm wrap-anywhere">
-                  No code was sent to <strong>{signupEmail}</strong>. You can still create an
-                  account using the existing email and password flow, without verification.
-                </p>
-                <label className="block text-sm font-bold">
-                  6-digit email code
-                  <input
-                    className={`${fieldStyle} mt-1`}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="000000"
-                    disabled
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={pending}
-                  className={linkStyle}
-                  onClick={() => {
-                    const email = otpHeading.current
-                      ?.closest('form')
-                      ?.querySelector<HTMLInputElement>('input[name="email"]')
-                    setOtpPreview(false)
-                    requestAnimationFrame(() => email?.focus())
-                  }}
-                >
-                  Edit details
-                </button>
-              </section>
-            )}
-            {error && (
-              <p
-                role="alert"
-                className="rounded-md border-l-4 border-harvest bg-harvest/12 p-2.5 text-sm font-semibold"
-              >
-                {error}
+            {signup && (
+              <p id="password-hint" className="mt-1.5 text-xs text-forest/70">
+                {passwordHint}
               </p>
             )}
-            <button type="submit" disabled={pending} className={`${solid} w-full`}>
-              {pending
-                ? 'Please wait…'
-                : creating
-                  ? otpPreview
-                    ? 'Create account without verification'
-                    : 'Preview email verification'
-                  : signIn}
-              <Icon name="arrow" size={18} />
+          </div>
+          {signup && !isCustomer && (
+            <label className={label}>
+              Date of birth <span className="font-normal text-forest/65">· Example only</span>
+              <input className={input} type="date" disabled value="1995-01-01" />
+            </label>
+          )}
+        </fieldset>
+        {signup && (
+          <fieldset hidden={!review} className="min-w-0 space-y-5">
+            <button
+              ref={backButton}
+              type="button"
+              disabled={pending}
+              className={linkStyle}
+              onClick={() => {
+                setReview(false)
+                setError('')
+              }}
+            >
+              <Icon name="arrow" className="rotate-180" size={16} />
+              Back
             </button>
-          </form>
-        </>
-      )}
-      {!otpPreview && (
-        <div className="mt-3 space-y-2">
+            {isCustomer ? (
+              <p className="text-sm leading-relaxed">
+                Create your customer account with <strong>{signupEmail}</strong>? Your email won’t
+                be verified.
+              </p>
+            ) : (
+              <>
+                {portal === 'delivery' ? (
+                  <fieldset className="space-y-2">
+                    <legend className="mb-2 text-sm font-bold">Which vehicle do you use?</legend>
+                    {['Electric Bike', 'Scooter', 'Bicycle', 'Mini Van', 'Auto Rickshaw'].map(
+                      (vehicle) => (
+                        <label
+                          key={vehicle}
+                          className="flex min-h-12 items-center gap-3 rounded-[10px] border border-forest/20 bg-white px-4 text-sm font-semibold has-checked:border-teal"
+                        >
+                          <input
+                            type="radio"
+                            name="vehicle"
+                            value={vehicle}
+                            disabled={!review}
+                            required
+                            className="size-4 accent-teal"
+                          />
+                          {vehicle}
+                        </label>
+                      ),
+                    )}
+                  </fieldset>
+                ) : (
+                  <label className={label}>
+                    What do you grow?
+                    <input
+                      disabled={!review}
+                      required
+                      className={input}
+                      placeholder="Tomatoes, spinach, herbs"
+                    />
+                  </label>
+                )}
+                <p className="text-sm leading-relaxed">
+                  Partners must be 18 or older.{' '}
+                  {portal === 'grower'
+                    ? 'The team will check your identity and garden pickup location.'
+                    : 'The team will check your identity and licence if your vehicle requires one.'}{' '}
+                  No documents are collected here.
+                </p>
+              </>
+            )}
+          </fieldset>
+        )}
+        {error && (
+          <p
+            role="alert"
+            className="rounded-md border-l-4 border-harvest bg-harvest/12 p-2.5 text-sm font-semibold"
+          >
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={pending} className={`${solid} w-full`}>
+          {pending
+            ? 'Please wait…'
+            : !signup
+              ? signIn
+              : !review
+                ? 'Next'
+                : isCustomer
+                  ? createLabel
+                  : 'Preview dashboard'}
+          <Icon name="arrow" size={18} />
+        </button>
+      </form>
+      {!signup && (
+        <div className="mt-3 text-center">
           <button
             type="button"
-            className={`${light} w-full border-forest/20 bg-white disabled:cursor-not-allowed disabled:opacity-100`}
             disabled
             aria-describedby="google-unavailable"
+            className={`${light} min-h-12 w-full bg-white disabled:cursor-not-allowed disabled:opacity-100`}
           >
             <span aria-hidden="true" className="text-lg font-extrabold text-[#225ec2]">
               G
-            </span>{' '}
+            </span>
             Continue with Google
           </button>
-          <p id="google-unavailable" className="text-center text-xs text-forest/65">
-            Google sign-in isn’t connected yet.
+          <p id="google-unavailable" className="mt-2 text-xs text-forest/65">
+            Google sign-in isn’t available yet.
           </p>
         </div>
       )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-2 text-sm">
+        <span>{signup ? existingLabel : newLabel}</span>
+        <button
+          type="button"
+          disabled={pending}
+          className={`${linkStyle} underline`}
+          onClick={() => switchMode(!signup)}
+        >
+          {signup ? signIn : createLabel}
+        </button>
+      </div>
       <nav
+        lang="en"
         aria-label="Portals"
-        className="mt-5 grid grid-cols-2 gap-x-2 border-t border-forest/12 pt-3 text-xs font-bold text-teal xl:flex xl:justify-between"
+        className="mt-5 flex flex-wrap justify-between gap-x-2 border-t border-forest/15 pt-3 text-xs font-semibold text-teal"
       >
-        {[...roleOrder, 'admin' as const].map((key) => {
-          const item =
-            key === 'admin' ? { href: '/admin-console', name: 'Admin Console' } : portals[key]
-          return (
-            <Link
-              key={key}
-              href={item.href}
-              aria-current={key === portal ? 'page' : undefined}
-              onClick={
-                key === portal
-                  ? (e) => {
-                      e.preventDefault()
-                      if (isCustomer) setLoginOpen(false)
-                      else preview()
-                    }
-                  : undefined
-              }
-              className="flex min-h-10 items-center justify-center gap-1.5 hover:underline aria-current:text-forest"
-            >
-              {key === portal && <span className="size-1.5 shrink-0 rounded-full bg-harvest" />}
-              {item.name}
-            </Link>
-          )
-        })}
+        {roleOrder.map((key) => (
+          <Link
+            key={key}
+            href={portals[key].href}
+            aria-current={key === portal ? 'page' : undefined}
+            onClick={
+              key === portal
+                ? (event) => {
+                    event.preventDefault()
+                    if (isCustomer) setLoginOpen(false)
+                    else preview()
+                  }
+                : undefined
+            }
+            className="inline-flex min-h-11 items-center hover:underline aria-current:text-forest"
+          >
+            {portals[key].name}
+          </Link>
+        ))}
       </nav>
     </div>
   )
@@ -495,9 +502,9 @@ export function Entry({ portal }: { portal: Portal }) {
           }}
         />
         {loginOpen && !roles.includes(active) && (
-          <div className="zen-operations">
+          <div className="zen-operations zen-entry" lang={language}>
             <Modal
-              title={creating ? createLabel : welcome}
+              title={heading}
               onClose={() => {
                 if (!pending) setLoginOpen(false)
               }}
@@ -510,72 +517,109 @@ export function Entry({ portal }: { portal: Portal }) {
     )
 
   return (
-    <main className="zen-operations flex min-h-svh flex-col bg-cream">
-      <header className="border-b border-forest/10">
-        <div className={shell}>
-          <div className="mx-auto flex min-h-[76px] max-w-6xl flex-wrap items-center justify-between gap-2">
-            <Link href="/" aria-label="Zenvego home" className="flex min-h-11 items-center">
-              <Brand />
-            </Link>
-            <div className="flex items-center gap-6">
-              <button className={`${linkStyle} max-sm:hidden`} onClick={preview}>
-                Portal preview
-                <Icon name="upRight" size={15} />
-              </button>
-              {languagePicker}
-            </div>
-          </div>
-        </div>
-      </header>
-      <div className={`${shell} my-auto py-6 sm:py-10`}>
-        <div className="mx-auto grid max-w-lg items-start gap-6 md:max-w-6xl md:grid-cols-2 lg:grid-cols-12 lg:gap-10 xl:gap-16">
-          <section className="min-w-0 rounded-[28px] border border-forest/12 bg-white p-6 shadow-sm sm:p-8 lg:col-span-6">
-            {form}
-          </section>
-          <aside className="hidden min-w-0 overflow-hidden rounded-[28px] bg-forest text-cream shadow-lg md:flex md:flex-col lg:sticky lg:top-8 lg:col-span-6">
-            <div className="relative aspect-[4/3] w-full">
-              <Image
-                fill
-                sizes="(min-width: 1280px) 544px, 45vw"
-                src={portal === 'grower' ? '/market-garden.webp' : '/weekly-produce.webp'}
-                alt=""
-                className="object-cover object-top"
-              />
-            </div>
-            <div className="p-6 lg:p-8">
-              <p className="flex items-center gap-2 text-xs font-bold tracking-[.14em] uppercase">
-                <Icon name="sprout" className="text-leaf" size={19} />
-                Zenvego partners
-              </p>
-              <h2 className="mt-4 font-editorial text-4xl leading-[1.08] font-semibold tracking-[-.035em] lg:text-[42px]">
-                {portal === 'grower' ? (
-                  <>
-                    Grow for your <em className="text-leaf">neighbours.</em>
-                  </>
-                ) : (
-                  <>
-                    Deliver fresh, <em className="text-leaf">close to home.</em>
-                  </>
-                )}
-              </h2>
-              <ul className="mt-6 grid grid-cols-3 gap-2 border-t border-cream/20 pt-5 text-xs leading-relaxed font-semibold lg:text-sm">
-                {(
-                  [
-                    ['lock', '18+ Verified Safety'],
-                    ['chart', 'Transparent Earnings'],
-                    ['navigate', 'India Street Tracking'],
-                  ] as const
-                ).map(([icon, text]) => (
-                  <li key={icon} className="flex flex-col items-center gap-2 text-center">
-                    <Icon name={icon} size={21} className="text-leaf" />
-                    <span className="max-w-28 text-balance">{text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </aside>
-        </div>
-      </div>
+    <main className="zen-operations zen-entry min-h-svh bg-cream max-lg:flex max-lg:flex-col lg:grid lg:grid-cols-[minmax(460px,5fr)_7fr] lg:items-start">
+      <section className="flex min-w-0 flex-col lg:min-h-svh">
+        <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-8 lg:px-[7%] lg:py-7">
+          <Link href="/" aria-label="Zenvego home">
+            <Brand />
+          </Link>
+          {languagePicker}
+        </header>
+        <div className="mx-auto my-auto w-full max-w-[448px] px-6 py-7 lg:py-10">{form}</div>
+      </section>
+      <figure
+        className={`relative h-40 max-lg:order-first lg:sticky lg:top-0 lg:block lg:h-dvh ${signup ? 'hidden' : 'block'}`}
+      >
+        <Image
+          fill
+          sizes="(min-width:1024px) 58vw, 100vw"
+          src={portal === 'grower' ? '/market-garden.webp' : '/weekly-produce.webp'}
+          alt=""
+          className={`object-cover ${portal === 'grower' ? 'object-[right_38%]' : 'object-center'}`}
+        />
+        <figcaption className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/55 to-transparent px-6 pt-14 pb-4 text-sm font-medium text-white lg:px-10 lg:pt-36 lg:pb-9">
+          {portal === 'grower'
+            ? 'Anita’s Terrace · Indiranagar'
+            : 'Neighbourhood courier · Bengaluru'}
+        </figcaption>
+      </figure>
     </main>
+  )
+}
+
+function LanguagePicker({
+  language,
+  change,
+}: {
+  language: Language
+  change: (code: Language) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function outside(e: PointerEvent) {
+      if (!wrapper.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  return (
+    <div
+      ref={wrapper}
+      className="relative z-10"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault()
+          close()
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls="entry-languages"
+        onClick={() => setOpen(!open)}
+        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-forest/20 bg-white px-3.5 py-2 text-sm font-bold text-teal"
+      >
+        <Icon name="globe" size={17} />
+        <span className="sr-only">Sign-in language: </span>
+        <span lang={language}>{languages[language][0]}</span>
+        <Icon name="chevron" className={open ? 'rotate-180' : ''} size={15} />
+      </button>
+      <div
+        id="entry-languages"
+        role="group"
+        aria-label="Languages"
+        hidden={!open}
+        className="absolute top-full right-0 mt-2 w-[200px] rounded-2xl border border-forest/10 bg-white p-1.5 shadow-lg"
+      >
+        {(Object.keys(languages) as Language[]).map((code) => (
+          <button
+            key={code}
+            lang={code}
+            type="button"
+            aria-pressed={code === language}
+            onClick={() => {
+              change(code)
+              close()
+            }}
+            className="flex h-11 w-full items-center justify-between rounded-xl px-3 text-sm font-semibold hover:bg-cream aria-pressed:bg-teal/5 aria-pressed:text-teal"
+          >
+            {languages[code][0]}
+            {language === code && <Icon name="check" size={17} />}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
