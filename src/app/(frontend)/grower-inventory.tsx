@@ -6,7 +6,15 @@ import type { MarketItem } from '@/lib/local-market'
 import { money } from '@/lib/market-search'
 import { Icon, Modal, Photo, fieldStyle, linkStyle, solid } from './market-ui'
 
-function EditStock({ item, onSave }: { item: MarketItem; onSave: (item: MarketItem) => void }) {
+function EditStock({
+  item,
+  onSave,
+  preview,
+}: {
+  preview?: boolean
+  item: MarketItem
+  onSave: (item: MarketItem) => void
+}) {
   const [stock, setStock] = useState(String(item.stock))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -14,6 +22,10 @@ function EditStock({ item, onSave }: { item: MarketItem; onSave: (item: MarketIt
     e.preventDefault()
     if (pending) return
     const price = Number(new FormData(e.currentTarget).get('price'))
+    if (preview) {
+      onSave({ ...item, stock: Number(stock), price })
+      return
+    }
     setPending(true)
     setError('')
     try {
@@ -80,12 +92,14 @@ function EditStock({ item, onSave }: { item: MarketItem; onSave: (item: MarketIt
 }
 
 export function GrowerInventory({
+  preview,
   items,
   loading,
   error,
   retry,
   update,
 }: {
+  preview?: boolean
   items: MarketItem[]
   loading: boolean
   error: string
@@ -106,10 +120,12 @@ export function GrowerInventory({
     <section className="min-w-0 rounded-3xl border border-forest/10 bg-white p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-editorial text-3xl font-semibold tracking-tight">Inventory</h2>
-        <button disabled={loading} className={linkStyle} onClick={retry}>
-          <Icon name="refresh" size={16} />
-          Refresh
-        </button>
+        {!preview && (
+          <button disabled={loading} className={linkStyle} onClick={retry}>
+            <Icon name="refresh" size={16} />
+            Refresh
+          </button>
+        )}
       </div>
       {loading ? (
         <p role="status" className="text-sm">
@@ -208,6 +224,7 @@ export function GrowerInventory({
       {editing && (
         <Modal title={editing.name} onClose={() => setEditing(undefined)}>
           <EditStock
+            preview={preview}
             item={editing}
             onSave={(item) => {
               update(item)

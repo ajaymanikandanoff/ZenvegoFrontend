@@ -104,3 +104,8 @@
 .figma-bypass-link:focus {
   transform: translateY(0);
 }
+
+.zen-operations {
+  --zen-display: var(--zen-portal);
+  --color-harvest: #ea6e30;
+}

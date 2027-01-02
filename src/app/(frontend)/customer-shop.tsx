@@ -194,7 +194,7 @@ export function CustomerShop({
   }
 
   return (
-    <div className="min-h-svh pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
+    <div className={`min-h-svh pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0 ${page === 'tracking' ? 'zen-operations' : ''}`}>
       <ShopHeader
         page={page}
         actions={actions}

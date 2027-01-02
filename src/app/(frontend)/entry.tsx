@@ -77,6 +77,7 @@ export function Entry({ portal }: { portal: Portal }) {
   const [error, setError] = useState('')
   const [roles, setRoles] = useState<Portal[]>([])
   const [active, setActive] = useState<Portal>(portal)
+  const [partnerLogin,setPartnerLogin]=useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
   const [visit, setVisit] = useState(0)
   const check = useRef<AbortController | null>(null)
@@ -342,6 +343,7 @@ export function Entry({ portal }: { portal: Portal }) {
     </div>
   )
 
+  if(!isCustomer&&!roles.includes(active)&&!partnerLogin) return <Dashboard key={`preview-${portal}`} preview role={roleOrder.indexOf(portal)} allowed={[]} signOut={()=>setPartnerLogin(true)} openLogin={()=>setPartnerLogin(true)} changeRole={()=>{}}/>
   if (isCustomer || roles.includes(active))
     return (
       <>
@@ -386,10 +388,11 @@ export function Entry({ portal }: { portal: Portal }) {
 
   return (
     <main className="flex min-h-svh flex-col bg-cream">
-      <header className={`${shell} flex min-h-[76px] items-center justify-between gap-3`}>
+      <header className={`${shell} flex min-h-[76px] flex-wrap items-center justify-between gap-3`}>
         <Link href="/" aria-label="Zenvego home" className="flex min-h-11 items-center">
           <Brand />
         </Link>
+        <button className={linkStyle} onClick={()=>setPartnerLogin(false)}>Portal preview</button>
         {languagePicker}
       </header>
       <div className="relative isolate flex flex-1 flex-col justify-center border-t border-forest/10">

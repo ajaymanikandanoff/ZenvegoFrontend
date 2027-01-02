@@ -1,61 +1,147 @@
 'use client'
 
+import { useState } from 'react'
+import { Fare, card, heading, split, title, useRates } from './operations'
+import { trips } from '@/lib/trips'
+import { TripMap, useRoad, useClock } from './street-map'
 import Image from 'next/image'
 import type { MarketItem, ShoppingLine } from '@/lib/local-market'
 import { marketTerm, money } from '@/lib/market-search'
 import type { Basket } from '@/lib/market-search'
 import { CategoryStamp } from './customer-tools'
 import { Quantity } from './market-browser'
-import { Icon, Photo, RouteMap, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
+import { Icon, Photo, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
 import type { Order, OrderState } from './market-ui'
 import type { ShopActions } from './storefront'
 
 const pairings = [
   { match: ['tomato', 'onion'], names: ['Coriander', 'Green chilli', 'Ginger', 'Lemon'] },
-  { match: ['spinach', 'greens', 'okra', 'brinjal'], names: ['Tomato', 'Onion', 'Garlic', 'Lemon'] },
-  { match: ['mango', 'banana', 'papaya', 'guava', 'apple'], names: ['Mint', 'Lemon', 'Cucumber', 'Pomegranate'] },
+  {
+    match: ['spinach', 'greens', 'okra', 'brinjal'],
+    names: ['Tomato', 'Onion', 'Garlic', 'Lemon'],
+  },
+  {
+    match: ['mango', 'banana', 'papaya', 'guava', 'apple'],
+    names: ['Mint', 'Lemon', 'Cucumber', 'Pomegranate'],
+  },
   { match: ['carrot', 'cucumber', 'beetroot'], names: ['Lemon', 'Coriander', 'Coconut', 'Tomato'] },
 ]
 const interestPicks: Record<string, string[]> = {
-  Vegetables: ['Carrot', 'Okra', 'Tomato'], Fruits: ['Banana', 'Mango', 'Guava'],
-  Herbs: ['Mint', 'Coriander', 'Curry leaf'], Plants: ['Tulsi', 'Mint plant'],
+  Vegetables: ['Carrot', 'Okra', 'Tomato'],
+  Fruits: ['Banana', 'Mango', 'Guava'],
+  Herbs: ['Mint', 'Coriander', 'Curry leaf'],
+  Plants: ['Tulsi', 'Mint plant'],
   'Budget picks': ['Potato', 'Onion', 'Banana'],
 }
 
-function CartSuggestions({ basket, items, list, interests, budgetLeft, adjust, find }: {
-  basket: Basket; items: MarketItem[]; list: ShoppingLine[]; interests: string[]; budgetLeft?: number
-  adjust: (item: MarketItem, amount: number) => void; find: (name: string) => void
+function CartSuggestions({
+  basket,
+  items,
+  list,
+  interests,
+  budgetLeft,
+  adjust,
+  find,
+}: {
+  basket: Basket
+  items: MarketItem[]
+  list: ShoppingLine[]
+  interests: string[]
+  budgetLeft?: number
+  adjust: (item: MarketItem, amount: number) => void
+  find: (name: string) => void
 }) {
-  const inCart = Object.values(basket).map(({item}) => marketTerm(item.name))
+  const inCart = Object.values(basket).map(({ item }) => marketTerm(item.name))
   const has = (term: string) => inCart.some((name) => name.includes(marketTerm(term)))
   const wish = list.filter((line) => !line.done && line.name.trim() && !has(line.name))
   const paired = pairings.filter((group) => group.match.some(has)).flatMap((group) => group.names)
-  const ideas = [...new Set([...wish.map((line) => line.name), ...paired,
-    ...interests.flatMap((interest) => interestPicks[interest] ?? []),
-    'Tomato', 'Onion', 'Lemon', 'Coriander', 'Banana', 'Cucumber'])].filter((name) => !has(name))
+  const ideas = [
+    ...new Set([
+      ...wish.map((line) => line.name),
+      ...paired,
+      ...interests.flatMap((interest) => interestPicks[interest] ?? []),
+      'Tomato',
+      'Onion',
+      'Lemon',
+      'Coriander',
+      'Banana',
+      'Cucumber',
+    ]),
+  ].filter((name) => !has(name))
   const score = (name: string) => {
     const term = marketTerm(name)
     const index = ideas.findIndex((idea) => term.includes(marketTerm(idea)))
     return index < 0 ? ideas.length : index
   }
-  const nearby = items.filter((item) => item.stock > 0 && !basket[item.id] &&
-    (budgetLeft === undefined || item.price <= budgetLeft)).sort((a, b) =>
-      score(a.name) - score(b.name) || (interests.includes('Budget picks') ? a.price - b.price : (a.distance ?? 0) - (b.distance ?? 0)),
-    ).slice(0, 8)
-  return <section aria-labelledby="cart-ideas" className="mt-8 rounded-3xl border border-forest/15 bg-white p-5 sm:p-7">
-    <p className="text-sm font-extrabold tracking-wider text-teal uppercase">A little extra</p>
-    <h2 id="cart-ideas" className="mt-1 font-editorial text-3xl font-semibold">Complete your basket</h2>
-    <p className="mt-2 text-sm">Ideas from your shopping list, what’s in your cart and your preferences.</p>
-    {nearby.length > 0 && <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {nearby.map((item) => <div key={item.id} className="min-w-0 rounded-2xl border border-forest/15 bg-cream p-3">
-        <p className="text-sm font-extrabold wrap-anywhere">{item.name}</p>
-        <p className="mt-1 text-sm">{money(item.price)} / {item.unit}</p>
-        <button type="button" aria-label={`Add ${item.name} to cart`} className={`${linkStyle} mt-1`} onClick={() => adjust(item, 1)}><Icon name="plus" size={16}/>Add to cart</button>
-      </div>)}
-    </div>}
-    <p className="mt-4 text-sm font-bold">{nearby.length ? 'More things to look for' : 'Search ideas · not a stock guarantee'}{budgetLeft !== undefined && nearby.length === 0 && items.length > 0 ? ' · No add-ons fit the remaining budget' : ''}</p>
-    <div className="mt-2 flex flex-wrap gap-2">{ideas.slice(0, 10).map((name) => <button key={name} type="button" className={`${light} max-w-full wrap-anywhere`} onClick={() => find(name)}><Icon name="search" size={16}/>{name}</button>)}</div>
-  </section>
+  const nearby = items
+    .filter(
+      (item) =>
+        item.stock > 0 &&
+        !basket[item.id] &&
+        (budgetLeft === undefined || item.price <= budgetLeft),
+    )
+    .sort(
+      (a, b) =>
+        score(a.name) - score(b.name) ||
+        (interests.includes('Budget picks')
+          ? a.price - b.price
+          : (a.distance ?? 0) - (b.distance ?? 0)),
+    )
+    .slice(0, 8)
+  return (
+    <section
+      aria-labelledby="cart-ideas"
+      className="mt-8 rounded-3xl border border-forest/15 bg-white p-5 sm:p-7"
+    >
+      <p className="text-sm font-extrabold tracking-wider text-teal uppercase">A little extra</p>
+      <h2 id="cart-ideas" className="mt-1 font-editorial text-3xl font-semibold">
+        Complete your basket
+      </h2>
+      <p className="mt-2 text-sm">
+        Ideas from your shopping list, what’s in your cart and your preferences.
+      </p>
+      {nearby.length > 0 && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {nearby.map((item) => (
+            <div key={item.id} className="min-w-0 rounded-2xl border border-forest/15 bg-cream p-3">
+              <p className="text-sm font-extrabold wrap-anywhere">{item.name}</p>
+              <p className="mt-1 text-sm">
+                {money(item.price)} / {item.unit}
+              </p>
+              <button
+                type="button"
+                aria-label={`Add ${item.name} to cart`}
+                className={`${linkStyle} mt-1`}
+                onClick={() => adjust(item, 1)}
+              >
+                <Icon name="plus" size={16} />
+                Add to cart
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-4 text-sm font-bold">
+        {nearby.length ? 'More things to look for' : 'Search ideas · not a stock guarantee'}
+        {budgetLeft !== undefined && nearby.length === 0 && items.length > 0
+          ? ' · No add-ons fit the remaining budget'
+          : ''}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {ideas.slice(0, 10).map((name) => (
+          <button
+            key={name}
+            type="button"
+            className={`${light} max-w-full wrap-anywhere`}
+            onClick={() => find(name)}
+          >
+            <Icon name="search" size={16} />
+            {name}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
 }
 
 function EmptyBasket({ actions, tracking = false }: { actions: ShopActions; tracking?: boolean }) {
@@ -266,7 +352,15 @@ export function Cart({
           </aside>
         </div>
       )}
-      <CartSuggestions basket={basket} items={loading || error ? [] : items} list={list} interests={interests} budgetLeft={Number(budget) > 0 ? difference : undefined} adjust={adjust} find={find}/>
+      <CartSuggestions
+        basket={basket}
+        items={loading || error ? [] : items}
+        list={list}
+        interests={interests}
+        budgetLeft={Number(budget) > 0 ? difference : undefined}
+        adjust={adjust}
+        find={find}
+      />
     </div>
   )
 }
@@ -287,65 +381,150 @@ export function OrderTracking({
   orders: Order[]
   updateOrder: (status: OrderState) => void
 }) {
-  const [current, ...previous] = orders
-  const next = current && nextDemoStep[current.status]
+  const [sample, setSample] = useState<OrderState>('Picked up')
+  const [latest, ...previous] = orders
+  const current = latest ?? {
+    id: 1042,
+    status: sample,
+    items: 'Tomatoes · Spinach · Carrots',
+    total: 165,
+  }
+  const next = nextDemoStep[current.status]
   return (
     <div className={`${shell} min-h-[70svh] py-7 sm:py-12`}>
-      <h1 className="mb-6 font-editorial text-4xl font-semibold tracking-[-.05em] sm:text-5xl">
-        Order tracking
-      </h1>
-      {!current ? (
-        <EmptyBasket tracking actions={actions} />
-      ) : (
-        <>
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
-            <section className="overflow-hidden rounded-3xl border border-forest/10 bg-white">
-              <RouteMap moving={current.status === 'Picked up'} />
-              <p className="p-4 text-sm">Illustrated route for this demo order. Not live GPS.</p>
-            </section>
-            <aside className="rounded-3xl bg-white p-6">
-              <div className="flex items-center justify-between gap-2 text-sm font-bold text-teal">
-                Demo order #{current.id}
-                <span>{money(current.total)}</span>
-              </div>
-              <h2 aria-live="polite" className="mt-3 text-2xl font-extrabold tracking-tight">
-                {current.status}
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed wrap-anywhere">{current.items}</p>
-              <p className="mt-5 flex items-center gap-2 border-t border-forest/15 pt-4 text-sm font-bold wrap-anywhere">
-                <Icon name="pin" />
-                {current.area}
-              </p>
-              {next ? (
-                <button className={`${light} mt-6 w-full`} onClick={() => updateOrder(next)}>
-                  Preview: {next}
-                  <Icon name="arrow" size={17} />
-                </button>
-              ) : (
-                <button className={`${linkStyle} mt-5`} onClick={() => actions.market()}>
-                  Back to the market
-                  <Icon name="arrow" size={17} />
-                </button>
-              )}
-            </aside>
-          </div>
-          {previous.length > 0 && (
-            <section className="mt-8">
-              <h2 className="mb-4 font-editorial text-2xl font-semibold tracking-tight">
-                Earlier this visit
-              </h2>
-              {previous.map((order) => (
-                <details key={order.id} className="border-t border-forest/15 py-3">
-                  <summary className="cursor-pointer py-2 text-sm font-bold">
-                    Demo order #{order.id} · {money(order.total)}
-                  </summary>
-                  <p className="text-sm wrap-anywhere">{order.items}</p>
-                </details>
+      <button className={linkStyle} onClick={actions.cart}>
+        <Icon name="arrow" className="rotate-180" size={16} />
+        Back to cart
+      </button>
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
+        <h1 className={title}>Order tracking</h1>
+        <p className="text-sm font-semibold text-teal">
+          {latest ? 'Demo order' : 'No orders yet · Sample delivery'} #{current.id}
+        </p>
+      </div>
+      <TrackingDetails key={current.id} order={current} />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-xl text-sm">
+          Chennai sample route with simulated rider movement and ETA. No live dispatch or payment.
+        </p>
+        {next ? (
+          <button className={light} onClick={() => (latest ? updateOrder(next) : setSample(next))}>
+            Preview: {stages[states.indexOf(next)]}
+            <Icon name="arrow" size={16} />
+          </button>
+        ) : !latest ? (
+          <button className={light} onClick={() => setSample('New order')}>
+            Replay delivery
+          </button>
+        ) : (
+          <button className={light} onClick={() => actions.market()}>
+            Back to market
+          </button>
+        )}
+      </div>
+      {previous.map((order) => (
+        <details key={order.id} className="mt-5 border-t border-forest/15 py-3">
+          <summary className="cursor-pointer py-2 font-bold">
+            #{order.id} · {order.status} · {money(order.total)}
+          </summary>
+          {order.items}
+        </details>
+      ))}
+    </div>
+  )
+}
+const states: OrderState[] = ['New order', 'Accepted', 'Picked up', 'Delivered']
+const stages = ['Order placed', 'Grower confirmed', 'Out for delivery', 'Delivered']
+function TrackingDetails({ order }: { order: Order }) {
+  const [index, setIndex] = useState(0)
+  const trip = trips[index],
+    road = useRoad(trip),
+    elapsed = useClock(`${order.status}-${index}`),
+    { rates } = useRates()
+  const stage = Math.max(states.indexOf(order.status), 0)
+  const seconds = Math.max(
+    0,
+    road.minutes * 60 + (stage === 0 ? 900 : stage === 1 ? 480 : 0) - elapsed,
+  )
+  const fraction =
+    stage === 3 ? 1 : stage === 2 ? Math.min(0.97, 0.12 + elapsed / (road.minutes * 60)) : 0.04
+  return (
+    <div className={split}>
+      <div className="space-y-5">
+        <TripMap trip={trip} road={road} fraction={fraction} />
+        <div className={card}>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className={heading}>Delivery charges</h2>
+            <select
+              aria-label="Sample route"
+              className={`${fieldStyle} sm:max-w-56`}
+              value={index}
+              onChange={(e) => setIndex(Number(e.target.value))}
+            >
+              {trips.map((t, i) => (
+                <option value={i} key={t.id}>
+                  {t.from} → {t.to}
+                </option>
               ))}
-            </section>
-          )}
-        </>
-      )}
+            </select>
+          </div>
+          <Fare rates={rates} km={road.km} />
+        </div>
+      </div>
+      <aside className="space-y-5">
+        <section className="overflow-hidden rounded-3xl border border-forest/10 bg-white">
+          <div className="bg-forest p-6 text-cream">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <Icon name="clock" size={18} className="text-leaf" />{' '}
+              {stage === 3 ? 'Delivery complete' : 'Estimated arrival · demo'}
+            </p>
+            <h2 className="mt-3 font-editorial text-4xl font-semibold tabular-nums">
+              {stage === 3
+                ? 'Delivered'
+                : seconds
+                  ? `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} sec`
+                  : 'Due now'}
+            </h2>
+            <p className="mt-2 text-sm wrap-anywhere">
+              {order.items} · {money(order.total)}
+            </p>
+            {order.area && <p className="mt-1 text-sm wrap-anywhere">{order.area}</p>}
+          </div>
+          <ol className="p-6">
+            {stages.map((name, i) => (
+              <li
+                key={name}
+                aria-current={i === stage ? 'step' : undefined}
+                className={`relative flex items-center gap-4 font-bold ${i > stage ? 'text-forest/55' : ''} ${i ? 'mt-6' : ''}`}
+              >
+                {i > 0 && (
+                  <span
+                    className={`absolute -top-6 left-[15px] h-6 w-0.5 ${i <= stage ? 'bg-teal' : 'bg-forest/15'}`}
+                  />
+                )}
+                <span
+                  className={`grid size-8 place-items-center rounded-full ${i <= stage ? 'bg-teal text-white' : 'bg-forest/10'} ${i === stage ? 'ring-4 ring-leaf/30' : ''}`}
+                >
+                  {i < stage || stage === 3 ? <Icon name="check" size={17} /> : i + 1}
+                </span>
+                {name}
+              </li>
+            ))}
+          </ol>
+        </section>
+        <div className={`${card} flex items-center gap-4`}>
+          <span className="grid size-14 place-items-center rounded-full bg-leaf/15 text-teal">
+            <Icon name="scooter" size={26} />
+          </span>
+          <div>
+            <p className="text-sm">Delivery partner · demo</p>
+            <strong className="text-lg">{trip.rider}</strong>
+            <p className="text-sm">
+              {stage === 3 ? 'Trip complete' : stage === 2 ? 'On the way' : 'Awaiting pickup'}
+            </p>
+          </div>
+        </div>
+      </aside>
     </div>
   )
 }
