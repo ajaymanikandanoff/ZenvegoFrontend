@@ -14,6 +14,7 @@ import {
   validAadhaar,
   validDrivingLicence,
   validPostcode,
+  vehicleRequiresLicence,
   vehicleTypes,
   type AddressProofType,
   type VehicleType,
@@ -27,6 +28,7 @@ const response = (data: object, status = 200) =>
 function serializePartner(user: User, deliveryState: Awaited<ReturnType<typeof getPartnerState>> | null) {
   const age = user.dateOfBirth ? calculateAge(user.dateOfBirth) : null
   const isDelivery = user.roles.includes('delivery')
+  const needsDl = isDelivery && vehicleRequiresLicence(user.vehicleType ?? deliveryState?.vehicleType)
   const kycComplete = Boolean(
     user.dateOfBirth &&
       age !== null &&
@@ -35,7 +37,7 @@ function serializePartner(user: User, deliveryState: Awaited<ReturnType<typeof g
       user.aadhaarPhone &&
       user.locationAddress &&
       user.addressProofType &&
-      (!isDelivery || (user.drivingLicenceNumber && user.drivingLicenceExpiry)),
+      (!needsDl || (user.drivingLicenceNumber && user.drivingLicenceExpiry)),
   )
 
   return {
@@ -167,7 +169,7 @@ export async function POST(request: Request) {
       if (postcode && !validPostcode(postcode)) {
         return response({ error: 'Enter a valid 6-digit PIN code.' }, 400)
       }
-      if (user.roles.includes('delivery')) {
+      if (user.roles.includes('delivery') && vehicleRequiresLicence(user.vehicleType)) {
         if (!validDrivingLicence(drivingLicenceNumber) || !isFutureDate(drivingLicenceExpiry)) {
           return response(
             { error: 'Delivery partners must provide a valid, non-expired Driving Licence.' },

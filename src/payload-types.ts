@@ -313,7 +313,7 @@ export interface User {
   name?: string | null;
   phone?: string | null;
   businessName?: string | null;
-  vehicleType?: ('E_BIKE' | 'SCOOTER' | 'BICYCLE' | 'VAN') | null;
+  vehicleType?: ('E_BIKE' | 'SCOOTER' | 'BICYCLE' | 'RICKSHAW' | 'VAN') | null;
   vehicleNumber?: string | null;
   locationAddress?: string | null;
   postcode?: string | null;

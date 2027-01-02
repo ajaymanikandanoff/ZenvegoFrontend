@@ -5,9 +5,11 @@ export const vehicleTypes = [
   { value: 'E_BIKE', label: 'Electric Bike' },
   { value: 'SCOOTER', label: 'Scooter' },
   { value: 'BICYCLE', label: 'Bicycle' },
+  { value: 'RICKSHAW', label: 'Auto Rickshaw' },
   { value: 'VAN', label: 'Mini Van' },
 ] as const
 export type VehicleType = (typeof vehicleTypes)[number]['value']
+export const vehicleRequiresLicence = (vehicle?: string | null) => vehicle !== 'BICYCLE'
 
 export const categories = [
   { value: 'vegetables', label: 'Vegetables', sample: 'Greens, roots & more' },

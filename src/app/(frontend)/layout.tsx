@@ -2,6 +2,7 @@ import React from "react"
 import type { Metadata } from "next"
 import {
   Fraunces,
+  Newsreader,
   Noto_Sans_Devanagari,
   Noto_Sans_Tamil,
   Noto_Sans_Telugu,
@@ -21,10 +22,31 @@ const displayFace = Fraunces({
   axes: ["opsz"],
   variable: "--zen-display",
 })
+const portalFace = Newsreader({
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  variable: "--zen-portal",
+  preload: false,
+})
 const bodyFace = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--zen-body" })
-const tamil = Noto_Sans_Tamil({ preload: false, variable: "--zen-tamil" })
-const telugu = Noto_Sans_Telugu({ preload: false, variable: "--zen-telugu" })
-const devanagari = Noto_Sans_Devanagari({ preload: false, variable: "--zen-devanagari" })
+const tamil = Noto_Sans_Tamil({
+  subsets: ["tamil"],
+  weight: ["400", "500", "600", "700"],
+  preload: false,
+  variable: "--zen-tamil",
+})
+const telugu = Noto_Sans_Telugu({
+  subsets: ["telugu"],
+  weight: ["400", "500", "600", "700"],
+  preload: false,
+  variable: "--zen-telugu",
+})
+const devanagari = Noto_Sans_Devanagari({
+  subsets: ["devanagari"],
+  weight: ["400", "500", "600", "700"],
+  preload: false,
+  variable: "--zen-devanagari",
+})
 
 const defaultTitle = "Zenvego | Your Neighbourhood Market"
 const title = makeSiteSettings.title ?? defaultTitle
@@ -73,7 +95,7 @@ export default function RootLayout({
   return (
     <html
       lang={language}
-      className={`${displayFace.variable} ${bodyFace.variable} ${tamil.variable} ${telugu.variable} ${devanagari.variable}`}
+      className={`${portalFace.variable} ${displayFace.variable} ${bodyFace.variable} ${tamil.variable} ${telugu.variable} ${devanagari.variable}`}
     >
       <head>
         {renderHeadCustomCode(customScripts?.headStart, "head-start")}

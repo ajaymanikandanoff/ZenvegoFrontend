@@ -13,6 +13,7 @@ import {
   validAadhaar,
   validDrivingLicence,
   validPostcode,
+  vehicleRequiresLicence,
   vehicleTypes,
   type AddressProofType,
   type VehicleType,
@@ -144,7 +145,7 @@ export async function POST(request: Request) {
       }
     }
 
-    if (role === 'delivery') {
+    if (role === 'delivery' && vehicleRequiresLicence(vehicleType)) {
       if (!validDrivingLicence(drivingLicenceNumber)) {
         return response({ error: 'Enter a valid Driving Licence number (e.g. KA01-20200048291).' }, 400)
       }

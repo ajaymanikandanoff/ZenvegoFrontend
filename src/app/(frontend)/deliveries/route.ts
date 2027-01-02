@@ -11,7 +11,7 @@ import {
 } from '@/lib/db/delivery-db'
 import { getDeliveryQueueRaw, getOrderById, getPartnerRatingSummary, updateOrderStatus, type HydratedOrderWithGeo } from '@/lib/db/orders-db'
 import { calculateDeliveryCost, getDeliveryPricingConfig } from '@/lib/db/pricing-db'
-import { approximate, calculateAge, distanceKm, getDlExpiryStatus, isFutureDate, readPoint, textValue, type DeliveryPricingConfig, type Point } from '@/lib/local-market'
+import { approximate, calculateAge, distanceKm, getDlExpiryStatus, isFutureDate, readPoint, textValue, vehicleRequiresLicence, type DeliveryPricingConfig, type Point } from '@/lib/local-market'
 import { notifyTrackingOrderTransition } from '@/lib/tracking-bridge'
 import { getPayload } from 'payload'
 
@@ -135,7 +135,7 @@ export async function POST(request: Request) {
 
     if (body?.action === 'toggle-online') {
       const online = Boolean(body.online)
-      if (online) {
+      if (online && vehicleRequiresLicence(user.vehicleType)) {
         const dlCheck = getDlExpiryStatus(user.drivingLicenceExpiry)
         if (dlCheck.status === 'expired' || dlCheck.status === 'missing') {
           await setPartnerOnline(String(user.id), false)
@@ -212,16 +212,15 @@ export async function POST(request: Request) {
         return response({ error: 'Turn on your GPS location first to accept nearby deliveries.' }, 409)
       }
       const riderAge = user.dateOfBirth ? calculateAge(user.dateOfBirth) : null
+      const needsDl = vehicleRequiresLicence(user.vehicleType)
       if (
         riderAge === null ||
         riderAge < 18 ||
         !user.aadhaarNumber ||
-        !user.drivingLicenceNumber ||
-        !user.drivingLicenceExpiry ||
-        !isFutureDate(user.drivingLicenceExpiry)
+        (needsDl && (!user.drivingLicenceNumber || !user.drivingLicenceExpiry || !isFutureDate(user.drivingLicenceExpiry)))
       ) {
         return response(
-          { error: 'Complete your 18+ KYC (Aadhaar & valid Driving Licence) in the KYC & Licence tab before accepting deliveries.' },
+          { error: 'Complete your 18+ KYC verification in the KYC & Licence tab before accepting deliveries.' },
           403,
         )
       }
