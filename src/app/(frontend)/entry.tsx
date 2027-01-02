@@ -22,7 +22,7 @@ const languages = {
     'Email address',
     'Password',
     'New to Zenvego?',
-    'Create an account',
+    'Create account',
     'Already have an account?',
     'Use at least 12 characters.',
   ],
@@ -77,23 +77,14 @@ export function Entry({ portal }: { portal: Portal }) {
   const [error, setError] = useState('')
   const [roles, setRoles] = useState<Portal[]>([])
   const [active, setActive] = useState<Portal>(portal)
-  const [partnerLogin,setPartnerLogin]=useState(false)
+  const [partnerLogin, setPartnerLogin] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
   const [visit, setVisit] = useState(0)
   const check = useRef<AbortController | null>(null)
   const isCustomer = portal === 'customer'
   const creating = isCustomer && signup
-  const [
-    ,
-    welcome,
-    signIn,
-    emailLabel,
-    passwordLabel,
-    newLabel,
-    createLabel,
-    existingLabel,
-    passwordHint,
-  ] = languages[language]
+  const [, welcome, signIn, emailLabel, passwordLabel, , createLabel, , passwordHint] =
+    languages[language]
 
   useEffect(() => {
     if (otpPreview) otpHeading.current?.focus()
@@ -188,7 +179,7 @@ export function Entry({ portal }: { portal: Portal }) {
       <select
         value={language}
         onChange={(event) => setLanguage(event.target.value as Language)}
-        className="min-h-10 bg-cream"
+        className="min-h-10 bg-transparent"
       >
         {(Object.keys(languages) as Language[]).map((code) => (
           <option lang={code} key={code} value={code}>
@@ -198,152 +189,286 @@ export function Entry({ portal }: { portal: Portal }) {
       </select>
     </label>
   )
+  function switchMode(create: boolean) {
+    setSignup(create)
+    setOtpPreview(false)
+    setSignupEmail('')
+    setError('')
+    setShown(false)
+  }
+  function preview() {
+    switchMode(false)
+    setPartnerLogin(false)
+    window.scrollTo(0, 0)
+  }
+  const partnerSignup = !isCustomer && signup
   const form = (
-    <div lang={language}>
-      {isCustomer && (
-        <div className="-mt-3 flex flex-wrap items-center justify-between gap-x-2">
-          <span className="flex items-center gap-2 text-sm font-bold text-teal">
-            <Icon name="basket" size={19} />
-            Customer
-          </span>
-          {languagePicker}
-        </div>
-      )}
-      <p className="mt-2 text-sm leading-relaxed">
-        {creating
-          ? 'Create a customer account to shop from local growers.'
-          : isCustomer
-            ? 'Sign in to see local listings and save your shopping list.'
-            : 'Use the email registered with your partner account.'}
-      </p>
-      <form
-        key={String(creating)}
-        aria-label={`${portals[portal].name} ${creating ? 'signup' : 'sign in'}`}
-        onSubmit={submit}
-        className="mt-5 space-y-3.5 sm:mt-6"
+    <div lang={language} className="min-w-0 wrap-anywhere">
+      <div
+        role="group"
+        aria-label="Account options"
+        className={`grid grid-cols-2 rounded-full p-1 ${isCustomer ? 'bg-white' : 'bg-cream'}`}
       >
-        <div hidden={creating && otpPreview} className="space-y-3.5">
-        <label className="block text-sm font-bold">
-          {emailLabel}
-          <input
-            name="email"
-            type="email"
-            autoComplete={creating ? 'email' : 'username'}
-            required
-            maxLength={254}
-            placeholder="you@example.com"
-            className={`${fieldStyle} mt-2`}
-          />
-        </label>
-        {creating && <label className="block text-sm font-bold">
-          Mobile number (+91)
-          <input name="phone" type="tel" inputMode="tel" autoComplete="tel-national" required pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit mobile number" className={`${fieldStyle} mt-2`}/>
-          <span className="mt-1 block text-sm font-normal">Preview only. This number isn’t submitted; you can save a delivery number in your profile.</span>
-        </label>}
-        <div>
-          <label htmlFor="entry-password" className="text-sm font-bold">
-            {passwordLabel}
-          </label>
-          <div className="relative mt-1.5">
-            <input
-              key={String(creating)}
-              id="entry-password"
-              name="password"
-              type={shown ? 'text' : 'password'}
-              aria-describedby={creating ? 'password-hint' : undefined}
-              autoComplete={creating ? 'new-password' : 'current-password'}
-              required
-              minLength={creating ? 12 : undefined}
-              maxLength={128}
-              className={`${fieldStyle} block pr-[74px]`}
-            />
-            <button
-              type="button"
-              aria-label={shown ? 'Hide password' : 'Show password'}
-              aria-pressed={shown}
-              onClick={() => setShown(!shown)}
-              className="absolute top-0.5 right-1 min-h-11 min-w-14 rounded px-2 text-sm font-bold text-teal underline decoration-teal/45 underline-offset-3"
-            >
-              {shown ? 'Hide' : 'Show'}
-            </button>
-          </div>
-          {creating && (
-            <p id="password-hint" className="mt-1.5 text-sm">
-              {passwordHint}
-            </p>
-          )}
-        </div>
-        </div>
-        {creating && otpPreview && (
-          <section aria-labelledby="otp-preview-title" className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4">
-            <h3 ref={otpHeading} tabIndex={-1} id="otp-preview-title" className="text-base font-extrabold text-teal">Step 2 of 2 · Email verification preview</h3>
-            <p className="text-sm wrap-anywhere">No code was sent to <strong>{signupEmail}</strong>. You can still create an account using the existing email and password flow, without verification.</p>
-            <label className="block text-sm font-bold">6-digit email code
-              <input className={`${fieldStyle} mt-1`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" disabled />
-            </label>
-            <button type="button" disabled={pending} className={linkStyle} onClick={() => {
-              const email = otpHeading.current?.closest('form')?.querySelector<HTMLInputElement>('input[name="email"]')
-              setOtpPreview(false)
-              requestAnimationFrame(() => email?.focus())
-            }}>Edit details</button>
-          </section>
-        )}
-        {error && (
-          <p
-            role="alert"
-            className="rounded-md border-l-4 border-harvest bg-harvest/12 p-2.5 text-sm font-semibold"
+        {[signIn, createLabel].map((name, i) => (
+          <button
+            key={i}
+            type="button"
+            aria-pressed={signup === Boolean(i)}
+            disabled={pending}
+            onClick={() => switchMode(Boolean(i))}
+            className={`min-h-11 rounded-full px-2 py-2 text-[13px] font-bold transition-colors sm:text-sm ${signup === Boolean(i) ? 'bg-forest text-cream shadow-sm' : 'text-teal hover:bg-teal/5'}`}
           >
-            {error}
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className={`flex items-center justify-between gap-2 ${isCustomer ? 'mt-2' : 'mt-6'}`}>
+        <span className="inline-flex items-center gap-2 rounded-full bg-leaf/15 px-3 py-1.5 text-xs font-bold text-teal">
+          <Icon name={portals[portal].icon} size={16} />
+          {portals[portal].name}
+        </span>
+        {isCustomer && languagePicker}
+      </div>
+      {!isCustomer && (
+        <h1 className="mt-4 font-editorial text-[38px] leading-[1.06] font-semibold tracking-[-.045em] lg:text-[44px]">
+          {signup ? createLabel : welcome}
+        </h1>
+      )}
+      {partnerSignup ? (
+        <section className="mt-3 space-y-5">
+          <p className="text-sm leading-relaxed">
+            Zenvego sets up partner accounts directly. Contact the onboarding team to get started.
           </p>
-        )}
-        <button type="submit" disabled={pending} className={`${solid} w-full`}>
-          {pending ? 'Please wait…' : creating ? (otpPreview ? 'Create account without verification' : 'Preview email verification') : signIn}
-          <Icon name="arrow" size={18} />
-        </button>
-      </form>
-      {isCustomer && <div className="mt-4 space-y-1">
-        <button type="button" className={`${light} w-full border-forest/20 bg-white disabled:opacity-100`} disabled aria-describedby="google-unavailable">
-          <span aria-hidden="true" className="text-lg font-extrabold text-[#225ec2]">G</span> Continue with Google
-        </button>
-        <p id="google-unavailable" className="text-center text-sm">Google sign-in isn’t connected yet.</p>
-      </div>}
-      {isCustomer ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm">
-          <span>{creating ? existingLabel : newLabel}</span>
+          <ol className="space-y-4 rounded-2xl bg-cream p-4 text-sm leading-relaxed">
+            {[
+              'You must be at least 18 years old.',
+              portal === 'grower'
+                ? 'Prepare proof of identity and your garden’s pickup address.'
+                : 'Prepare proof of identity and a valid driving licence.',
+              'Once your account is ready, sign in with your registered email.',
+            ].map((text, i) => (
+              <li key={i} className="flex items-start gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-teal/10 text-xs font-bold text-teal">
+                  {i + 1}
+                </span>
+                {text}
+              </li>
+            ))}
+          </ol>
+          <button type="button" className={`${solid} w-full`} onClick={preview}>
+            Preview {portal === 'grower' ? 'grower' : 'delivery'} dashboard
+            <Icon name="arrow" size={18} />
+          </button>
+        </section>
+      ) : (
+        <>
+          <p className="mt-1 text-sm leading-relaxed text-forest/75">
+            {creating
+              ? 'Shop from local growers with a customer account.'
+              : isCustomer
+                ? 'Sign in to see local listings and save your shopping list.'
+                : 'Sign in with your registered partner email.'}
+          </p>
+          <form
+            key={String(creating)}
+            aria-label={`${portals[portal].name} ${creating ? 'signup' : 'sign in'}`}
+            onSubmit={submit}
+            className="mt-5 space-y-3.5 sm:mt-6"
+          >
+            <div hidden={creating && otpPreview} className="space-y-3.5">
+              <label className="block text-sm font-bold">
+                {emailLabel}
+                <input
+                  name="email"
+                  type="email"
+                  autoComplete={creating ? 'email' : 'username'}
+                  required
+                  maxLength={254}
+                  placeholder="you@example.com"
+                  className={`${fieldStyle} mt-2`}
+                />
+              </label>
+              {creating && (
+                <label className="block text-sm font-bold">
+                  Mobile number (+91)
+                  <input
+                    name="phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    required
+                    pattern="[6-9][0-9]{9}"
+                    maxLength={10}
+                    placeholder="10-digit mobile number"
+                    className={`${fieldStyle} mt-2`}
+                  />
+                  <span className="mt-1 block text-sm font-normal">
+                    Preview only. This number isn’t submitted; you can save a delivery number in
+                    your profile.
+                  </span>
+                </label>
+              )}
+              <div>
+                <label htmlFor="entry-password" className="text-sm font-bold">
+                  {passwordLabel}
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    key={String(creating)}
+                    id="entry-password"
+                    name="password"
+                    type={shown ? 'text' : 'password'}
+                    aria-describedby={creating ? 'password-hint' : undefined}
+                    autoComplete={creating ? 'new-password' : 'current-password'}
+                    required
+                    minLength={creating ? 12 : undefined}
+                    maxLength={128}
+                    className={`${fieldStyle} block pr-[74px]`}
+                  />
+                  <button
+                    type="button"
+                    aria-label={shown ? 'Hide password' : 'Show password'}
+                    aria-pressed={shown}
+                    onClick={() => setShown(!shown)}
+                    className="absolute top-0.5 right-1 min-h-11 min-w-14 rounded px-2 text-sm font-bold text-teal underline decoration-teal/45 underline-offset-3"
+                  >
+                    {shown ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {creating && (
+                  <p id="password-hint" className="mt-1.5 text-sm">
+                    {passwordHint}
+                  </p>
+                )}
+              </div>
+            </div>
+            {creating && otpPreview && (
+              <section
+                aria-labelledby="otp-preview-title"
+                className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4"
+              >
+                <h3
+                  ref={otpHeading}
+                  tabIndex={-1}
+                  id="otp-preview-title"
+                  className="text-base font-extrabold text-teal"
+                >
+                  Step 2 of 2 · Email verification preview
+                </h3>
+                <p className="text-sm wrap-anywhere">
+                  No code was sent to <strong>{signupEmail}</strong>. You can still create an
+                  account using the existing email and password flow, without verification.
+                </p>
+                <label className="block text-sm font-bold">
+                  6-digit email code
+                  <input
+                    className={`${fieldStyle} mt-1`}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="000000"
+                    disabled
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={pending}
+                  className={linkStyle}
+                  onClick={() => {
+                    const email = otpHeading.current
+                      ?.closest('form')
+                      ?.querySelector<HTMLInputElement>('input[name="email"]')
+                    setOtpPreview(false)
+                    requestAnimationFrame(() => email?.focus())
+                  }}
+                >
+                  Edit details
+                </button>
+              </section>
+            )}
+            {error && (
+              <p
+                role="alert"
+                className="rounded-md border-l-4 border-harvest bg-harvest/12 p-2.5 text-sm font-semibold"
+              >
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={pending} className={`${solid} w-full`}>
+              {pending
+                ? 'Please wait…'
+                : creating
+                  ? otpPreview
+                    ? 'Create account without verification'
+                    : 'Preview email verification'
+                  : signIn}
+              <Icon name="arrow" size={18} />
+            </button>
+          </form>
+        </>
+      )}
+      {!otpPreview && (
+        <div className="mt-3 space-y-2">
           <button
             type="button"
-            disabled={pending}
-            onClick={() => {
-              setSignup(!signup)
-              setOtpPreview(false)
-              setError('')
-              setShown(false)
-            }}
-            className={`${linkStyle} underline`}
+            className={`${light} w-full border-forest/20 bg-white disabled:cursor-not-allowed disabled:opacity-100`}
+            disabled
+            aria-describedby="google-unavailable"
           >
-            {creating ? signIn : createLabel}
+            <span aria-hidden="true" className="text-lg font-extrabold text-[#225ec2]">
+              G
+            </span>{' '}
+            Continue with Google
           </button>
+          <p id="google-unavailable" className="text-center text-xs text-forest/65">
+            Google sign-in isn’t connected yet.
+          </p>
         </div>
-      ) : (
-        <p className="mt-3 text-sm leading-relaxed">
-          Need access? Contact the Zenvego team that onboarded you.
-        </p>
       )}
-      <div className="mt-4 flex flex-wrap gap-x-5 border-t border-forest/15 pt-3">
-        {roleOrder
-          .filter((key) => key !== portal)
-          .map((key) => (
-            <Link key={key} href={portals[key].href} className={linkStyle}>
-              <Icon name={portals[key].icon} size={16} />
-              {portals[key].name}
-              <Icon name="upRight" size={14} />
+      <nav
+        aria-label="Portals"
+        className="mt-5 grid grid-cols-2 gap-x-2 border-t border-forest/12 pt-3 text-xs font-bold text-teal xl:flex xl:justify-between"
+      >
+        {[...roleOrder, 'admin' as const].map((key) => {
+          const item =
+            key === 'admin' ? { href: '/admin-console', name: 'Admin Console' } : portals[key]
+          return (
+            <Link
+              key={key}
+              href={item.href}
+              aria-current={key === portal ? 'page' : undefined}
+              onClick={
+                key === portal
+                  ? (e) => {
+                      e.preventDefault()
+                      if (isCustomer) setLoginOpen(false)
+                      else preview()
+                    }
+                  : undefined
+              }
+              className="flex min-h-10 items-center justify-center gap-1.5 hover:underline aria-current:text-forest"
+            >
+              {key === portal && <span className="size-1.5 shrink-0 rounded-full bg-harvest" />}
+              {item.name}
             </Link>
-          ))}
-      </div>
+          )
+        })}
+      </nav>
     </div>
   )
 
-  if(!isCustomer&&!roles.includes(active)&&!partnerLogin) return <Dashboard key={`preview-${portal}`} preview role={roleOrder.indexOf(portal)} allowed={[]} signOut={()=>setPartnerLogin(true)} openLogin={()=>setPartnerLogin(true)} changeRole={()=>{}}/>
+  if (!isCustomer && !roles.includes(active) && !partnerLogin)
+    return (
+      <Dashboard
+        key={`preview-${portal}`}
+        preview
+        role={roleOrder.indexOf(portal)}
+        allowed={[]}
+        signOut={() => setPartnerLogin(true)}
+        openLogin={() => setPartnerLogin(true)}
+        changeRole={() => {}}
+      />
+    )
   if (isCustomer || roles.includes(active))
     return (
       <>
@@ -365,61 +490,90 @@ export function Entry({ portal }: { portal: Portal }) {
           }}
           signOut={signOut}
           openLogin={(create) => {
-            setSignup(!!create)
-            setOtpPreview(false)
-            setSignupEmail('')
-            setShown(false)
-            setError('')
+            switchMode(!!create)
             setLoginOpen(true)
           }}
         />
         {loginOpen && !roles.includes(active) && (
-          <Modal
-            title={creating ? createLabel : welcome}
-            onClose={() => {
-              if (!pending) setLoginOpen(false)
-            }}
-          >
-            {form}
-          </Modal>
+          <div className="zen-operations">
+            <Modal
+              title={creating ? createLabel : welcome}
+              onClose={() => {
+                if (!pending) setLoginOpen(false)
+              }}
+            >
+              {form}
+            </Modal>
+          </div>
         )}
       </>
     )
 
   return (
-    <main className="flex min-h-svh flex-col bg-cream">
-      <header className={`${shell} flex min-h-[76px] flex-wrap items-center justify-between gap-3`}>
-        <Link href="/" aria-label="Zenvego home" className="flex min-h-11 items-center">
-          <Brand />
-        </Link>
-        <button className={linkStyle} onClick={()=>setPartnerLogin(false)}>Portal preview</button>
-        {languagePicker}
+    <main className="zen-operations flex min-h-svh flex-col bg-cream">
+      <header className="border-b border-forest/10">
+        <div className={shell}>
+          <div className="mx-auto flex min-h-[76px] max-w-6xl flex-wrap items-center justify-between gap-2">
+            <Link href="/" aria-label="Zenvego home" className="flex min-h-11 items-center">
+              <Brand />
+            </Link>
+            <div className="flex items-center gap-6">
+              <button className={`${linkStyle} max-sm:hidden`} onClick={preview}>
+                Portal preview
+                <Icon name="upRight" size={15} />
+              </button>
+              {languagePicker}
+            </div>
+          </div>
+        </div>
       </header>
-      <div className="relative isolate flex flex-1 flex-col justify-center border-t border-forest/10">
-        <div className={`${shell} py-8 sm:py-12`}>
-          <section className="mx-auto max-w-[430px] md:mx-0 md:w-[45%]">
-            <p className="mb-4 flex items-center gap-2 text-sm font-extrabold text-teal">
-              <Icon name={portals[portal].icon} size={21} />
-              {portals[portal].name}
-            </p>
-            <h1
-              lang={language}
-              className="font-editorial text-5xl leading-tight font-semibold tracking-[-.055em] sm:text-6xl"
-            >
-              {signIn}
-            </h1>
+      <div className={`${shell} my-auto py-6 sm:py-10`}>
+        <div className="mx-auto grid max-w-lg items-start gap-6 md:max-w-6xl md:grid-cols-2 lg:grid-cols-12 lg:gap-10 xl:gap-16">
+          <section className="min-w-0 rounded-[28px] border border-forest/12 bg-white p-6 shadow-sm sm:p-8 lg:col-span-6">
             {form}
           </section>
-        </div>
-        <div className="relative -z-10 aspect-[1.65] md:absolute md:inset-y-0 md:right-0 md:aspect-auto md:w-[53%]">
-          <Image
-            fill
-            sizes="(min-width: 768px) 53vw, 100vw"
-            src="/market-garden.webp"
-            alt=""
-            preload
-            className="object-cover object-right max-md:mask-t-from-90% md:mask-l-from-85% md:object-[87%_center]"
-          />
+          <aside className="hidden min-w-0 overflow-hidden rounded-[28px] bg-forest text-cream shadow-lg md:flex md:flex-col lg:sticky lg:top-8 lg:col-span-6">
+            <div className="relative aspect-[4/3] w-full">
+              <Image
+                fill
+                sizes="(min-width: 1280px) 544px, 45vw"
+                src={portal === 'grower' ? '/market-garden.webp' : '/weekly-produce.webp'}
+                alt=""
+                className="object-cover object-top"
+              />
+            </div>
+            <div className="p-6 lg:p-8">
+              <p className="flex items-center gap-2 text-xs font-bold tracking-[.14em] uppercase">
+                <Icon name="sprout" className="text-leaf" size={19} />
+                Zenvego partners
+              </p>
+              <h2 className="mt-4 font-editorial text-4xl leading-[1.08] font-semibold tracking-[-.035em] lg:text-[42px]">
+                {portal === 'grower' ? (
+                  <>
+                    Grow for your <em className="text-leaf">neighbours.</em>
+                  </>
+                ) : (
+                  <>
+                    Deliver fresh, <em className="text-leaf">close to home.</em>
+                  </>
+                )}
+              </h2>
+              <ul className="mt-6 grid grid-cols-3 gap-2 border-t border-cream/20 pt-5 text-xs leading-relaxed font-semibold lg:text-sm">
+                {(
+                  [
+                    ['lock', '18+ Verified Safety'],
+                    ['chart', 'Transparent Earnings'],
+                    ['navigate', 'India Street Tracking'],
+                  ] as const
+                ).map(([icon, text]) => (
+                  <li key={icon} className="flex flex-col items-center gap-2 text-center">
+                    <Icon name={icon} size={21} className="text-leaf" />
+                    <span className="max-w-28 text-balance">{text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
         </div>
       </div>
     </main>
