@@ -180,6 +180,12 @@ export function Entry({
   const t = languages[language]
 
   useEffect(() => {
+    setSignup(initialSignup)
+    setStep(1)
+    setError('')
+  }, [initialSignup])
+
+  useEffect(() => {
     if (step === 2) backButton.current?.focus()
   }, [step])
 
@@ -848,7 +854,7 @@ export function Entry({
   return (
     <main
       lang={language}
-      className="zen-operations zen-entry min-h-svh bg-cream max-lg:flex max-lg:flex-col lg:grid lg:grid-cols-[minmax(460px,5fr)_7fr] lg:items-start"
+      className="zen-operations zen-entry min-h-svh bg-cream max-lg:flex max-lg:flex-col lg:grid lg:grid-cols-[minmax(430px,5fr)_7fr] xl:grid-cols-[minmax(480px,5fr)_7fr] lg:items-start"
     >
       <section className="flex min-w-0 flex-col lg:min-h-svh">
         <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-8 lg:px-[7%] lg:py-7">
@@ -859,23 +865,35 @@ export function Entry({
           </Link>
           {languagePicker}
         </header>
-        <div className="mx-auto my-auto w-full max-w-[448px] px-6 py-7 lg:py-10">{form}</div>
+        <div className="mx-auto my-auto w-full max-w-[448px] px-5 py-6 sm:px-6 lg:py-10">{form}</div>
       </section>
       <figure
-        className={`relative h-44 overflow-hidden bg-cream max-lg:order-first lg:sticky lg:top-0 lg:block lg:h-dvh ${signup ? 'hidden' : 'block'}`}
+        className={`relative h-48 sm:h-60 overflow-hidden bg-cream max-lg:order-first lg:sticky lg:top-0 lg:block lg:h-dvh ${signup ? 'hidden' : 'block'}`}
       >
         <Image
           fill
           sizes="(min-width:1024px) 58vw, 100vw"
-          src={portal === 'delivery' ? '/delivery-partner.jpg' : '/market-garden.webp'}
+          src={
+            portal === 'customer'
+              ? '/customer-login.jpg'
+              : portal === 'delivery'
+                ? '/delivery-partner.jpg'
+                : '/market-garden.webp'
+          }
           alt={
-            portal === 'delivery'
-              ? 'Zenvego delivery partner riding through a sunlit neighbourhood street'
-              : 'Home grower holding fresh garden produce amid leafy green hills'
+            portal === 'customer'
+              ? 'Customer smiling on a sunlit verandah with a basket of fresh vegetables and mangoes'
+              : portal === 'delivery'
+                ? 'Zenvego delivery partner riding through a sunlit neighbourhood street'
+                : 'Home grower holding fresh garden produce amid leafy green hills'
           }
           preload
           className={`object-cover max-lg:mask-b-from-72% lg:mask-l-from-82% ${
-            portal === 'delivery' ? 'object-center' : 'object-[56%_top]'
+            portal === 'customer'
+              ? 'object-[60%_42%] lg:object-[55%_32%]'
+              : portal === 'delivery'
+                ? 'object-[62%_42%] lg:object-center'
+                : 'object-[58%_18%] lg:object-[56%_top]'
           }`}
         />
       </figure>
