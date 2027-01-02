@@ -303,6 +303,31 @@ export async function POST(request: Request) {
         status: 'ASSIGNED',
         partnerId: 'partner-arjun-01',
       })
+      const payload = await getPayload({ config })
+      const cmsClaim = await payload
+        .find({
+          collection: 'orders',
+          where: { orderNumber: { equals: orderId } },
+          limit: 1,
+          overrideAccess: true,
+        })
+        .catch(() => null)
+      if (cmsClaim?.docs[0]) {
+        await payload
+          .update({
+            collection: 'orders',
+            id: cmsClaim.docs[0].id,
+            data: {
+              status: nextStatus as 'Accepted' | 'Delayed',
+              deliveryPartner: user.id,
+              ...(nextStatus === 'Accepted' && !cmsClaim.docs[0].acceptedAt
+                ? { acceptedAt: new Date().toISOString() }
+                : {}),
+            },
+            overrideAccess: true,
+          })
+          .catch(() => {})
+      }
       return response({ order: updated })
     }
 

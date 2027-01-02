@@ -333,6 +333,27 @@ export async function POST(request: Request) {
         extraQuoteStatus: body.approveQuote === true ? 'approved' : undefined,
         note: `Super-Admin override (${admin.email})`,
       })
+      const cmsMatch = await payload
+        .find({
+          collection: 'orders',
+          where: { orderNumber: { equals: orderId } },
+          limit: 1,
+          overrideAccess: true,
+        })
+        .catch(() => null)
+      if (cmsMatch?.docs[0]) {
+        await payload
+          .update({
+            collection: 'orders',
+            id: cmsMatch.docs[0].id,
+            data: {
+              status: status as (typeof allowedStatuses)[number],
+              ...(deliveryPartnerId ? { deliveryPartner: Number(deliveryPartnerId) } : {}),
+            },
+            overrideAccess: true,
+          })
+          .catch(() => {})
+      }
       return response({ order })
     }
 
