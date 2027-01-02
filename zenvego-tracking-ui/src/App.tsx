@@ -42,34 +42,34 @@ export function App() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-50">
+    <div className="flex h-full flex-col bg-cream text-forest">
       {/* Top Navigation & Role Switcher */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-forest/10 bg-cream px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zenvego-700 text-white shadow-sm">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal text-white shadow-sm">
             <Leaf className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-base font-extrabold tracking-tight text-slate-900">Zenvego</span>
-              <span className="hidden rounded-full border border-zenvego-200 bg-zenvego-50 px-2 py-0.5 text-[10px] font-bold text-zenvego-700 sm:inline-flex items-center gap-1">
+              <span className="text-lg font-extrabold tracking-tight text-forest">zenvego</span>
+              <span className="hidden rounded-full border border-teal/20 bg-white px-2.5 py-0.5 text-[10px] font-bold text-teal sm:inline-flex items-center gap-1">
                 <ShieldCheck className="h-3 w-3" />
-                {mapsConfig.hasApiKey ? 'Google Maps Free Tier' : '₹0 Fallback Mode'}
+                {mapsConfig.hasApiKey ? 'India Live Map' : 'India Street Map'}
               </span>
             </div>
-            <p className="text-[11px] font-medium text-slate-500">Real-Time Hyperlocal Delivery Tracking</p>
+            <p className="text-[11px] font-semibold text-forest/70">Live India Delivery Tracking</p>
           </div>
         </div>
 
         {/* Role Switcher */}
-        <nav className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+        <nav className="flex items-center gap-1 rounded-full border border-forest/12 bg-white p-1">
           <button
             type="button"
             onClick={() => handleRoleSwitch('CUSTOMER')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
               role === 'CUSTOMER'
-                ? 'bg-zenvego-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-teal text-white'
+                : 'text-forest/75 hover:text-teal'
             }`}
           >
             <ShoppingBag className="h-3.5 w-3.5" />
@@ -78,10 +78,10 @@ export function App() {
           <button
             type="button"
             onClick={() => handleRoleSwitch('PARTNER')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
               role === 'PARTNER'
-                ? 'bg-zenvego-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-teal text-white'
+                : 'text-forest/75 hover:text-teal'
             }`}
           >
             <Bike className="h-3.5 w-3.5" />
@@ -90,10 +90,10 @@ export function App() {
           <button
             type="button"
             onClick={() => handleRoleSwitch('ADMIN')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
               role === 'ADMIN'
-                ? 'bg-zenvego-700 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-teal text-white'
+                : 'text-forest/75 hover:text-teal'
             }`}
           >
             <LayoutDashboard className="h-3.5 w-3.5" />

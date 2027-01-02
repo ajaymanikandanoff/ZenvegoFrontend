@@ -1,13 +1,15 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { approximate, categories, listingUnits } from '@/lib/local-market'
-import type { MarketItem, Point } from '@/lib/local-market'
+import { addressProofTypes, approximate, calculateAge, categories, listingUnits } from '@/lib/local-market'
+import type { MarketItem, MarketLocation, Point } from '@/lib/local-market'
 import { money } from '@/lib/market-search'
 import { CustomerShop } from './customer-shop'
 import { useDeviceLocation, useVoiceAssistant } from './customer-tools'
 import { GrowerInventory } from './grower-inventory'
+import { LiveDeliveryMap } from './live-map'
 import {
   Brand,
   Icon,
@@ -15,6 +17,7 @@ import {
   RoleSwitcher,
   RouteMap,
   fieldStyle,
+  linkStyle,
   roles,
   shell,
   light as secondary,
@@ -26,56 +29,404 @@ const growerNav = [
   { label: 'Overview', icon: 'home' },
   { label: 'My items', icon: 'leaf' },
   { label: 'Orders', icon: 'box' },
+  { label: 'KYC & Docs', icon: 'lock' },
 ] as const
 const deliveryNav = [
-  { label: 'Delivery', icon: 'scooter' },
+  { label: 'Nearby', icon: 'scooter' },
   { label: 'Route map', icon: 'pin' },
-  { label: 'History', icon: 'clock' },
+  { label: 'Earnings', icon: 'clock' },
+  { label: 'KYC & DL', icon: 'lock' },
 ] as const
 
+type PartnerProfile = {
+  id: string
+  name: string
+  email: string
+  phone: string
+  businessName: string
+  vehicleType: string
+  vehicleNumber: string
+  locationAddress: string
+  postcode: string
+  point?: Point
+  locationEnabled: boolean
+  operatingHours?: string
+  harvestNotes?: string
+  dateOfBirth?: string
+  age?: number | null
+  aadhaarMasked?: string
+  aadhaarPhone?: string
+  addressProofType?: string
+  drivingLicenceNumber?: string
+  drivingLicenceExpiry?: string
+  aadhaarDocUrl?: string
+  addressProofDocUrl?: string
+  drivingLicenceDocUrl?: string
+  kycStatus?: 'pending' | 'verified' | 'rejected'
+  kycNotes?: string
+  kycComplete?: boolean
+}
+
 export function Dashboard(access: PortalAccess) {
-  // The practice order stays in the partner portals, never in a customer's history.
-  const [orders, setOrders] = useState<Order[]>([
-    { id: 1042, items: 'Heirloom Tomatoes · Garden Spinach', total: 105, status: 'New order' },
-  ])
-  function placeOrder(items: string, total: number, area?: string) {
-    setOrders((prev) => [{ id: prev[0].id + 1, items, total, area, status: 'New order' }, ...prev])
+  const [orders, setOrders] = useState<Order[]>([])
+  const [online, setOnline] = useState(true)
+  const [locationEnabled, setLocationEnabled] = useState(false)
+  const [partnerPoint, setPartnerPoint] = useState<Point | null>(null)
+  const [partnerLocationLabel, setPartnerLocationLabel] = useState('')
+  const [maxRangeKm, setMaxRangeKm] = useState(50)
+  const [adminFixedLimitKm, setAdminFixedLimitKm] = useState(15)
+  const [extraBaseFee, setExtraBaseFee] = useState(60)
+  const [extraPerKm, setExtraPerKm] = useState(18)
+  const [activeDelivery, setActiveDelivery] = useState<Order | null>(null)
+  const [availableDeliveries, setAvailableDeliveries] = useState<Order[]>([])
+  const [deliveryHistory, setDeliveryHistory] = useState<Order[]>([])
+  const [totalEarnings, setTotalEarnings] = useState(0)
+  const [partnerProfile, setPartnerProfile] = useState<PartnerProfile | null>(null)
+  const [orderBusy, setOrderBusy] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  const [inventoryRefresh, setInventoryRefresh] = useState(0)
+
+  const loadOrders = useCallback(async (portalRole: 'customer' | 'grower', signal?: AbortSignal) => {
+    try {
+      const response = await fetch(`/orders?role=${portalRole}`, { signal, cache: 'no-store' })
+      if (!response.ok) return
+      const body = await response.json()
+      if (!signal?.aborted && Array.isArray(body.orders)) {
+        setOrders(body.orders)
+      }
+    } catch {
+      // Ignore aborted or guest fetches
+    }
+  }, [])
+
+  const loadPartnerProfile = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch('/partner', { signal, cache: 'no-store' })
+      if (!response.ok) return
+      const body = (await response.json()) as PartnerProfile
+      if (!signal?.aborted) setPartnerProfile(body)
+    } catch {
+      // Ignore
+    }
+  }, [])
+
+  const loadDeliveryQueue = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch('/deliveries', { signal, cache: 'no-store' })
+      if (!response.ok) return
+      const body = await response.json()
+      if (signal?.aborted) return
+      setOnline(Boolean(body.online))
+      setLocationEnabled(Boolean(body.locationEnabled))
+      setPartnerPoint(body.partnerPoint ?? null)
+      setPartnerLocationLabel(String(body.locationLabel ?? ''))
+      setMaxRangeKm(Number(body.maxRangeKm ?? 50))
+      setAdminFixedLimitKm(Number(body.adminFixedLimitKm ?? 15))
+      setExtraBaseFee(Number(body.extraBaseFee ?? 60))
+      setExtraPerKm(Number(body.extraPerKm ?? 18))
+      setActiveDelivery(body.active ?? null)
+      setAvailableDeliveries(Array.isArray(body.available) ? body.available : [])
+      setDeliveryHistory(Array.isArray(body.history) ? body.history : [])
+      setTotalEarnings(Number(body.totalEarnings ?? 0))
+    } catch {
+      // Ignore aborted fetches
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    if (access.role === 0 && access.allowed.includes(0)) {
+      void loadOrders('customer', controller.signal)
+    } else if (access.role === 1 && access.allowed.includes(1)) {
+      void loadOrders('grower', controller.signal)
+      void loadPartnerProfile(controller.signal)
+    } else if (access.role === 2 && access.allowed.includes(2)) {
+      void loadDeliveryQueue(controller.signal)
+      void loadPartnerProfile(controller.signal)
+    }
+    return () => controller.abort()
+  }, [access.role, access.allowed, loadOrders, loadDeliveryQueue, loadPartnerProfile])
+
+  // Real-time background polling for live tracking & nearby delivery sync
+  useEffect(() => {
+    if (access.role === 0 && access.allowed.includes(0)) {
+      const hasActive = orders.some((o) => !['Delivered', 'Rejected', 'Cancelled'].includes(o.status))
+      if (!hasActive) return
+      const id = setInterval(() => void loadOrders('customer'), 5000)
+      return () => clearInterval(id)
+    }
+    if (access.role === 1 && access.allowed.includes(1)) {
+      const id = setInterval(() => void loadOrders('grower'), 8000)
+      return () => clearInterval(id)
+    }
+    if (access.role === 2 && access.allowed.includes(2) && online) {
+      const id = setInterval(() => void loadDeliveryQueue(), 6000)
+      return () => clearInterval(id)
+    }
+  }, [access.role, access.allowed, orders, online, loadOrders, loadDeliveryQueue])
+
+  async function placeOrder(items: { id: string; qty: number }[], area: MarketLocation | null) {
+    if (orderBusy) return false
+    setOrderBusy(true)
+    setOrderError('')
+    try {
+      const response = await fetch('/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items,
+          locationLabel: area?.label,
+          postcode: area?.postcode,
+          point: area?.point ? approximate(area.point) : undefined,
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      const created: Order[] = Array.isArray(body.orders) ? body.orders : []
+      setOrders((prev) => [...created, ...prev])
+      return true
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Couldn’t place your order.')
+      return false
+    } finally {
+      setOrderBusy(false)
+    }
   }
-  function updateOrder(status: OrderState) {
-    setOrders((prev) => prev.map((item, i) => (i === 0 ? { ...item, status } : item)))
+
+  async function updateOrder(orderId: number, status: OrderState) {
+    if (orderBusy) return
+    setOrderBusy(true)
+    setOrderError('')
+    try {
+      const endpoint = access.role === 2 ? '/deliveries' : '/orders'
+      const response = await fetch(endpoint, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          status,
+          ...(access.role === 2 && partnerPoint ? { point: partnerPoint } : {}),
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      if (access.role === 2) {
+        await loadDeliveryQueue()
+      } else {
+        setOrders((prev) => prev.map((item) => (item.id === orderId ? body.order : item)))
+        if (status === 'Rejected' || status === 'Cancelled') {
+          setInventoryRefresh((n) => n + 1)
+        }
+      }
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Couldn’t update this order.')
+    } finally {
+      setOrderBusy(false)
+    }
   }
+
+  async function toggleOnline() {
+    if (orderBusy) return
+    setOrderBusy(true)
+    setOrderError('')
+    try {
+      const response = await fetch('/deliveries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle-online', online: !online }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      setOnline(Boolean(body.online))
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Couldn’t update availability.')
+    } finally {
+      setOrderBusy(false)
+    }
+  }
+
+  async function updateDeliveryLocation(point: Point | null, enabled: boolean, label?: string) {
+    setOrderBusy(true)
+    setOrderError('')
+    try {
+      const response = await fetch('/deliveries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update-location',
+          locationEnabled: enabled,
+          point,
+          locationLabel: label,
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      await loadDeliveryQueue()
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Couldn’t update your location.')
+    } finally {
+      setOrderBusy(false)
+    }
+  }
+
+  async function claimDelivery(orderId: number, customExtraCharge?: number) {
+    if (orderBusy) return
+    setOrderBusy(true)
+    setOrderError('')
+    try {
+      const response = await fetch('/deliveries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'claim', orderId, customExtraCharge }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      await loadDeliveryQueue()
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Couldn’t accept this delivery.')
+    } finally {
+      setOrderBusy(false)
+    }
+  }
+
+  async function saveExtraRates(nextBase: number, nextPerKm: number) {
+    if (orderBusy) return
+    setOrderBusy(true)
+    setOrderError('')
+    try {
+      const response = await fetch('/deliveries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update-extra-rates', extraBaseFee: nextBase, extraPerKm: nextPerKm }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      await loadDeliveryQueue()
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Couldn’t save your >15 km rates.')
+    } finally {
+      setOrderBusy(false)
+    }
+  }
+
   return access.role === 0 ? (
     <CustomerShop
       access={access}
-      orders={orders.slice(0, -1)}
+      orders={orders}
       placeOrder={placeOrder}
       updateOrder={updateOrder}
+      refreshOrders={() => void loadOrders('customer')}
+      orderBusy={orderBusy}
+      orderError={orderError}
     />
   ) : (
-    <PartnerDashboard key={access.role} access={access} orders={orders} updateOrder={updateOrder} />
+    <PartnerDashboard
+      key={access.role}
+      access={access}
+      orders={orders}
+      online={online}
+      locationEnabled={locationEnabled}
+      partnerPoint={partnerPoint}
+      partnerLocationLabel={partnerLocationLabel}
+      maxRangeKm={maxRangeKm}
+      adminFixedLimitKm={adminFixedLimitKm}
+      extraBaseFee={extraBaseFee}
+      extraPerKm={extraPerKm}
+      partnerProfile={partnerProfile}
+      onProfileUpdated={(next) => setPartnerProfile(next)}
+      activeDelivery={activeDelivery}
+      availableDeliveries={availableDeliveries}
+      deliveryHistory={deliveryHistory}
+      totalEarnings={totalEarnings}
+      orderBusy={orderBusy}
+      orderError={orderError}
+      externalRefresh={inventoryRefresh}
+      onRefresh={() =>
+        access.role === 1 ? void loadOrders('grower') : void loadDeliveryQueue()
+      }
+      onToggleOnline={toggleOnline}
+      onUpdateDeliveryLocation={updateDeliveryLocation}
+      onSaveExtraRates={saveExtraRates}
+      onClaimDelivery={claimDelivery}
+      updateOrder={updateOrder}
+    />
   )
 }
 
 function PartnerDashboard({
   access,
   orders,
+  online,
+  locationEnabled,
+  partnerPoint,
+  partnerLocationLabel,
+  maxRangeKm,
+  adminFixedLimitKm,
+  extraBaseFee,
+  extraPerKm,
+  partnerProfile,
+  onProfileUpdated,
+  activeDelivery,
+  availableDeliveries,
+  deliveryHistory,
+  totalEarnings,
+  orderBusy,
+  orderError,
+  externalRefresh,
+  onRefresh,
+  onToggleOnline,
+  onUpdateDeliveryLocation,
+  onSaveExtraRates,
+  onClaimDelivery,
   updateOrder,
 }: {
   access: PortalAccess
   orders: Order[]
-  updateOrder: (state: OrderState) => void
+  online: boolean
+  locationEnabled: boolean
+  partnerPoint: Point | null
+  partnerLocationLabel: string
+  maxRangeKm: number
+  adminFixedLimitKm: number
+  extraBaseFee: number
+  extraPerKm: number
+  partnerProfile: PartnerProfile | null
+  onProfileUpdated: (profile: PartnerProfile) => void
+  activeDelivery: Order | null
+  availableDeliveries: Order[]
+  deliveryHistory: Order[]
+  totalEarnings: number
+  orderBusy: boolean
+  orderError: string
+  externalRefresh: number
+  onRefresh: () => void
+  onToggleOnline: () => void
+  onUpdateDeliveryLocation: (point: Point | null, enabled: boolean, label?: string) => Promise<void>
+  onSaveExtraRates: (extraBaseFee: number, extraPerKm: number) => Promise<void>
+  onClaimDelivery: (orderId: number, customExtraCharge?: number) => void
+  updateOrder: (orderId: number, state: OrderState) => void
 }) {
   const [view, setView] = useState(0)
-  const [online, setOnline] = useState(true)
-  const [panel, setPanel] = useState<'profile' | 'produce' | null>(null)
+  const [panel, setPanel] = useState<'profile' | 'produce' | 'sellerLocation' | null>(null)
   const [items, setItems] = useState<MarketItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [draftBase, setDraftBase] = useState(String(extraBaseFee))
+  const [draftPerKm, setDraftPerKm] = useState(String(extraPerKm))
+  const [customExtras, setCustomExtras] = useState<Record<number, string>>({})
   const assistant = useVoiceAssistant()
+
+  useEffect(() => {
+    setDraftBase(String(extraBaseFee))
+    setDraftPerKm(String(extraPerKm))
+  }, [extraBaseFee, extraPerKm])
+  const { locate, locating, geoNotice } = useDeviceLocation()
   const grower = access.role === 1
   const nav = grower ? growerNav : deliveryNav
-  const current = orders[0]
+  const current = grower
+    ? (orders.find((o) => ['New order', 'Delayed'].includes(o.status)) ?? orders[0] ?? null)
+    : activeDelivery
 
   useEffect(() => {
     if (!grower) return
@@ -95,7 +446,7 @@ function PartnerDashboard({
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [grower, refresh])
+  }, [grower, refresh, externalRefresh])
 
   function close() {
     assistant.cancel()
@@ -106,6 +457,7 @@ function PartnerDashboard({
     setView(next)
     window.scrollTo(0, 0)
   }
+
   return (
     <div className="min-h-svh pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
       <header className="border-b border-forest/10">
@@ -120,7 +472,7 @@ function PartnerDashboard({
             <Brand />
           </button>
           <nav
-            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-forest/15 bg-cream pb-[env(safe-area-inset-bottom)] lg:static lg:flex lg:gap-6 lg:border-none lg:p-0"
+            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-forest/15 bg-cream pb-[env(safe-area-inset-bottom)] lg:static lg:flex lg:gap-6 lg:border-none lg:p-0"
             aria-label={`${roles[access.role].name} navigation`}
           >
             {nav.map((item, i) => (
@@ -147,9 +499,10 @@ function PartnerDashboard({
               <button
                 role="switch"
                 aria-checked={online}
+                disabled={orderBusy}
                 onClick={() => {
                   assistant.cancel()
-                  setOnline(!online)
+                  onToggleOnline()
                 }}
                 className="flex min-h-11 items-center gap-2 px-1.5 text-sm font-bold"
               >
@@ -169,105 +522,564 @@ function PartnerDashboard({
               className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full bg-teal/10 text-sm font-bold text-teal sm:px-4"
             >
               <Icon name="user" size={19} />
-              <span className="hidden sm:block">{roles[access.role].name}</span>
+              <span className="hidden sm:block">
+                {partnerProfile?.name || roles[access.role].name}
+              </span>
             </button>
           </div>
         </div>
       </header>
       <main className={`${shell} py-7 sm:py-12`}>
+        {orderError && (
+          <p role="alert" className="mb-4 rounded-xl border-l-4 border-harvest bg-white p-3 text-sm font-bold">
+            {orderError}
+          </p>
+        )}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-9">
           <div>
             <p className="mb-2 text-xs font-extrabold tracking-widest text-teal uppercase">
-              {roles[access.role].name}
+              {roles[access.role].name} · zenvego.in
             </p>
             <h1 className="font-editorial text-[clamp(36px,4.2vw,60px)] leading-tight font-semibold tracking-[-.045em]">
-              {view ? nav[view].label : grower ? 'Your garden' : 'Current delivery'}
+              {view ? nav[view].label : grower ? 'Your garden' : 'Nearby deliveries'}
             </h1>
           </div>
-          {grower && (
-            <button className={primary} onClick={() => setPanel('produce')}>
-              <Icon name="plus" size={18} />
-              Add produce
-              <Icon name="mic" size={17} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={secondary} onClick={onRefresh}>
+              <Icon name="refresh" size={16} />
+              Refresh
             </button>
-          )}
-        </div>
-        {grower ? (
-          <div
-            className={`grid items-start gap-6 ${view !== 1 ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}
-          >
-            {view !== 1 && (
-              <section className="rounded-3xl bg-forest p-6 text-cream lg:order-2">
-                <p className="flex items-center gap-2 text-sm font-bold">
-                  <Icon name="box" className="text-leaf" />
-                  Demo order #{current.id}
-                </p>
-                <h2 className="mt-5 font-editorial text-3xl font-semibold tracking-tight">
-                  {current.status}
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed wrap-anywhere">{current.items}</p>
-                <p className="mt-3 font-extrabold">{money(current.total)}</p>
-                {['New order', 'Delayed'].includes(current.status) && (
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      className="min-h-11 rounded-full bg-cream px-4 text-sm font-bold text-forest"
-                      onClick={() => updateOrder('Accepted')}
-                    >
-                      Accept
-                    </button>
-                    <button
-                      className="min-h-11 rounded-full border border-cream/50 px-4 text-sm font-bold"
-                      onClick={() => updateOrder('Rejected')}
-                    >
-                      Reject
-                    </button>
-                    {current.status !== 'Delayed' && (
-                      <button
-                        className="min-h-11 px-2 text-sm font-bold underline underline-offset-4"
-                        onClick={() => updateOrder('Delayed')}
-                      >
-                        Delay
-                      </button>
-                    )}
-                  </div>
-                )}
-              </section>
-            )}
-            {view === 2 ? (
-              <OrderHistory orders={orders} />
+            {grower ? (
+              <>
+                <button className={secondary} onClick={() => setPanel('sellerLocation')}>
+                  <Icon name="pin" size={16} />
+                  {partnerProfile?.point ? 'Update selling point' : 'Set selling point'}
+                </button>
+                <button className={primary} onClick={() => setPanel('produce')}>
+                  <Icon name="plus" size={18} />
+                  Add produce
+                  <Icon name="mic" size={17} />
+                </button>
+              </>
             ) : (
-              <GrowerInventory
-                items={items}
-                loading={loading}
-                error={error}
-                retry={() => setRefresh((n) => n + 1)}
-                update={(item) =>
-                  setItems((prev) => prev.map((before) => (before.id === item.id ? item : before)))
+              <button
+                className={locationEnabled ? secondary : primary}
+                disabled={locating || orderBusy}
+                onClick={() =>
+                  locate((pt) => {
+                    void onUpdateDeliveryLocation(pt, true, 'Live GPS Location')
+                  })
                 }
-              />
+              >
+                <Icon name="navigate" size={16} />
+                {locating
+                  ? 'Getting GPS…'
+                  : locationEnabled
+                    ? 'Refresh GPS'
+                    : 'Turn on GPS location'}
+              </button>
             )}
           </div>
-        ) : view === 2 ? (
-          <OrderHistory orders={orders.filter((item) => item.status === 'Delivered')} />
-        ) : (
-          <DeliveryRun
-            key={current.id}
-            order={current}
-            online={online}
-            mapFirst={view === 1}
-            toggle={() => select(view ? 0 : 1)}
-            assistant={assistant}
-            update={updateOrder}
+        </div>
+
+        {grower ? (
+          <div className="space-y-6">
+            {/* Grower KPI & Compliance Strip */}
+            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl border border-forest/10 bg-white p-4">
+                <p className="text-xs font-extrabold text-teal uppercase">Order Revenue</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold">
+                  {money(orders.filter((o) => o.status !== 'Rejected' && o.status !== 'Cancelled').reduce((s, o) => s + o.total, 0))}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-forest/10 bg-white p-4">
+                <p className="text-xs font-extrabold text-teal uppercase">Active Orders</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold">
+                  {orders.filter((o) => ['New order', 'Accepted', 'Delayed', 'Picked up'].includes(o.status)).length}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-forest/10 bg-white p-4">
+                <p className="text-xs font-extrabold text-teal uppercase">Catalog Stock</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold">
+                  {items.reduce((s, i) => s + i.stock, 0)} units
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => select(3)}
+                className="rounded-2xl border border-forest/10 bg-white p-4 text-left hover:border-teal"
+              >
+                <p className="text-xs font-extrabold text-teal uppercase">18+ KYC Status</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold capitalize">
+                  {partnerProfile?.kycStatus ?? 'pending'}
+                </p>
+                <p className="text-xs text-forest/70">
+                  {partnerProfile?.kycComplete ? 'Aadhaar & Address on file' : 'Action needed: Upload KYC'}
+                </p>
+              </button>
+            </section>
+
+            {(!partnerProfile?.kycComplete || partnerProfile?.kycStatus === 'rejected') && view !== 3 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-l-4 border-harvest bg-white p-4">
+                <p className="text-sm font-bold">
+                  Mandatory 18+ Aadhaar &amp; Address Proof KYC is required before publishing listings.
+                </p>
+                <button type="button" onClick={() => select(3)} className={primary}>
+                  Complete KYC &amp; Docs
+                </button>
+              </div>
+            )}
+
+            {view === 3 ? (
+              <KycVaultPanel
+                role="grower"
+                profile={partnerProfile}
+                onSaved={(next) => onProfileUpdated(next)}
+              />
+            ) : (
+              <>
+                {/* Seller Selling Point Location Banner */}
+                <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-forest/15 bg-white p-5 sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-teal/10 text-teal">
+                      <Icon name="pin" size={21} />
+                    </span>
+                    <div>
+                      <p className="text-xs font-extrabold tracking-wider text-teal uppercase">
+                        Selling Point &amp; Hours ({partnerProfile?.operatingHours || '6:00 AM – 8:00 PM'})
+                      </p>
+                      <h2 className="mt-0.5 text-lg font-extrabold">
+                        {partnerProfile?.businessName || 'Your Garden / Shop'}
+                      </h2>
+                      <p className="mt-1 text-sm text-forest/80">
+                        {partnerProfile?.locationAddress || 'No pickup address set yet'}
+                        {partnerProfile?.postcode ? ` · PIN ${partnerProfile.postcode}` : ''}
+                        {partnerProfile?.point
+                          ? ` · GPS (${partnerProfile.point.lat}, ${partnerProfile.point.lng})`
+                          : ' · GPS not pinned'}
+                      </p>
+                    </div>
+                  </div>
+                  <button className={secondary} onClick={() => setPanel('sellerLocation')}>
+                    <Icon name="edit" size={16} />
+                    Edit selling location
+                  </button>
+                </section>
+
+                <div
+                  className={`grid items-start gap-6 ${view !== 1 ? 'lg:grid-cols-[minmax(0,1fr)_330px]' : ''}`}
+                >
+                  {view !== 1 && (
+                    <section className="rounded-3xl bg-forest p-6 text-cream lg:order-2">
+                      <p className="flex items-center gap-2 text-sm font-bold">
+                        <Icon name="box" className="text-leaf" />
+                        {current ? `Order #${current.id}` : 'Order queue'}
+                      </p>
+                      {current ? (
+                        <>
+                          <h2 className="mt-5 font-editorial text-3xl font-semibold tracking-tight">
+                            {current.status}
+                          </h2>
+                          <p className="mt-3 text-sm leading-relaxed wrap-anywhere">{current.items}</p>
+                          {current.dropoffLabel && (
+                            <p className="mt-2 text-xs text-cream/80">{current.dropoffLabel}</p>
+                          )}
+                          <p className="mt-3 font-extrabold">{money(current.total)}</p>
+                          {['New order', 'Delayed'].includes(current.status) && (
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              <button
+                                disabled={orderBusy}
+                                className="min-h-11 rounded-full bg-cream px-4 text-sm font-bold text-forest"
+                                onClick={() => updateOrder(current.id, 'Accepted')}
+                              >
+                                Accept
+                              </button>
+                              <button
+                                disabled={orderBusy}
+                                className="min-h-11 rounded-full border border-cream/50 px-4 text-sm font-bold"
+                                onClick={() => updateOrder(current.id, 'Rejected')}
+                              >
+                                Reject
+                              </button>
+                              {current.status !== 'Delayed' && (
+                                <button
+                                  disabled={orderBusy}
+                                  className="min-h-11 px-2 text-sm font-bold underline underline-offset-4"
+                                  onClick={() => updateOrder(current.id, 'Delayed')}
+                                >
+                                  Delay
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <h2 className="mt-5 font-editorial text-3xl font-semibold tracking-tight">
+                            All caught up
+                          </h2>
+                          <p className="mt-3 text-sm leading-relaxed">
+                            Customer orders placed for your listings appear here.
+                          </p>
+                        </>
+                      )}
+                    </section>
+                  )}
+                  {view === 2 ? (
+                    <OrderHistory orders={orders} busy={orderBusy} onAction={updateOrder} />
+                  ) : (
+                    <GrowerInventory
+                      items={items}
+                      loading={loading}
+                      error={error}
+                      retry={() => setRefresh((n) => n + 1)}
+                      update={(item) =>
+                        setItems((prev) => prev.map((before) => (before.id === item.id ? item : before)))
+                      }
+                    />
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : view === 3 ? (
+          <KycVaultPanel
+            role="delivery"
+            profile={partnerProfile}
+            onSaved={(next) => onProfileUpdated(next)}
           />
+        ) : view === 2 ? (
+          <div className="space-y-5">
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-forest p-6 text-cream">
+              <div>
+                <p className="text-xs font-extrabold tracking-widest text-leaf uppercase">
+                  Total Delivery Earnings
+                </p>
+                <p className="mt-1 font-editorial text-4xl font-semibold">{money(totalEarnings)}</p>
+              </div>
+              <div className="text-sm">
+                <p>
+                  Completed deliveries: <strong>{deliveryHistory.length}</strong>
+                </p>
+                <p className="text-cream/80">Calculated from distance slabs (up to {maxRangeKm} km)</p>
+              </div>
+            </section>
+            <OrderHistory orders={deliveryHistory} showPayout />
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Delivery Partner KPI & 18+ Licence Readiness Strip */}
+            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl border border-forest/10 bg-white p-4">
+                <p className="text-xs font-extrabold text-teal uppercase">Shift Status</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold">
+                  {online ? 'Online & Active' : 'Offline'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-forest/10 bg-white p-4">
+                <p className="text-xs font-extrabold text-teal uppercase">Total Earnings</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold">{money(totalEarnings)}</p>
+              </div>
+              <div className="rounded-2xl border border-forest/10 bg-white p-4">
+                <p className="text-xs font-extrabold text-teal uppercase">Completed Trips</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold">{deliveryHistory.length}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => select(3)}
+                className="rounded-2xl border border-forest/10 bg-white p-4 text-left hover:border-teal"
+              >
+                <p className="text-xs font-extrabold text-teal uppercase">18+ KYC &amp; DL</p>
+                <p className="mt-1 font-editorial text-2xl font-semibold capitalize">
+                  {partnerProfile?.kycStatus ?? 'pending'}
+                </p>
+                <p className="text-xs text-forest/70">
+                  {partnerProfile?.drivingLicenceNumber
+                    ? `DL: ${partnerProfile.drivingLicenceNumber}`
+                    : 'Upload Aadhaar & DL'}
+                </p>
+              </button>
+            </section>
+
+            {(!partnerProfile?.kycComplete || partnerProfile?.kycStatus === 'rejected') && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-l-4 border-harvest bg-white p-4">
+                <p className="text-sm font-bold">
+                  Mandatory 18+ Aadhaar, Address Proof &amp; Valid Driving Licence required to accept deliveries.
+                </p>
+                <button type="button" onClick={() => select(3)} className={primary}>
+                  Complete KYC &amp; Licence
+                </button>
+              </div>
+            )}
+
+            {/* Delivery Partner GPS Status Bar */}
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-forest/15 bg-white p-5">
+              <div className="flex items-start gap-3">
+                <span
+                  className={`grid size-11 shrink-0 place-items-center rounded-2xl ${locationEnabled ? 'bg-leaf/20 text-teal' : 'bg-harvest/15 text-harvest'}`}
+                >
+                  <Icon name="pin" size={21} />
+                </span>
+                <div>
+                  <p className="text-xs font-extrabold tracking-wider text-teal uppercase">
+                    Partner GPS · Max {maxRangeKm} km Radius
+                  </p>
+                  <p className="mt-0.5 font-extrabold">
+                    {locationEnabled && partnerPoint
+                      ? `Location ON · ${partnerLocationLabel || `${partnerPoint.lat}, ${partnerPoint.lng}`}`
+                      : 'Location is OFF — Turn on your location to see nearby orders within 30 km'}
+                  </p>
+                  {geoNotice && <p className="mt-1 text-xs text-harvest font-semibold">{geoNotice}</p>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={locating || orderBusy}
+                  onClick={() =>
+                    locate((pt) => {
+                      void onUpdateDeliveryLocation(pt, true, 'Live Device GPS')
+                    })
+                  }
+                  className={primary}
+                >
+                  <Icon name="navigate" size={16} />
+                  {locating
+                    ? 'Locating…'
+                    : locationEnabled
+                      ? 'Update live GPS'
+                      : 'Turn on device GPS'}
+                </button>
+                {!locationEnabled && (
+                  <button
+                    type="button"
+                    disabled={orderBusy}
+                    onClick={() =>
+                      void onUpdateDeliveryLocation(
+                        { lat: 12.97, lng: 77.64 },
+                        true,
+                        'Bengaluru Hub (560038)',
+                      )
+                    }
+                    className={secondary}
+                  >
+                    Use Hub GPS (560038)
+                  </button>
+                )}
+                {locationEnabled && (
+                  <button
+                    type="button"
+                    disabled={orderBusy}
+                    onClick={() => void onUpdateDeliveryLocation(null, false)}
+                    className={secondary}
+                  >
+                    Turn off GPS
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {current ? (
+              <DeliveryRun
+                key={current.id}
+                order={current}
+                partnerPoint={partnerPoint}
+                online={online}
+                busy={orderBusy}
+                mapFirst={view === 1}
+                toggle={() => select(view ? 0 : 1)}
+                assistant={assistant}
+                update={(status) => updateOrder(current.id, status)}
+              />
+            ) : !locationEnabled ? (
+              <section className="rounded-3xl bg-white p-8 text-center">
+                <h2 className="font-editorial text-3xl font-semibold tracking-tight">
+                  Turn on your GPS location first
+                </h2>
+                <p className="mx-auto mt-3 max-w-md text-sm">
+                  Once your location is ON, you will see every available pickup and drop-off within{' '}
+                  <strong>{maxRangeKm} km</strong> along with exact distance-based payout.
+                </p>
+              </section>
+            ) : (
+              <div className="grid items-start gap-6 lg:grid-cols-12">
+                <div className="space-y-4 lg:col-span-6">
+                  {/* Delivery Partner >15 km Extra Charge Configurator */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void onSaveExtraRates(Number(draftBase), Number(draftPerKm))
+                    }}
+                    className="rounded-3xl border border-forest/15 bg-white p-5"
+                  >
+                    <p className="text-xs font-extrabold tracking-wider text-teal uppercase">
+                      Long-Distance Extra Charges (&gt; {adminFixedLimitKm} km)
+                    </p>
+                    <p className="mt-1 text-xs text-forest/75">
+                      Orders ≤ {adminFixedLimitKm} km use Zenvego Admin pricing. Above {adminFixedLimitKm} km, you fix your additional charge!
+                    </p>
+                    <div className="mt-3 grid grid-cols-3 items-end gap-2">
+                      <label className="text-xs font-bold">
+                        Extra base (₹)
+                        <input
+                          type="number"
+                          min={0}
+                          value={draftBase}
+                          onChange={(e) => setDraftBase(e.target.value)}
+                          className={`${fieldStyle} mt-1 min-h-10 text-sm`}
+                        />
+                      </label>
+                      <label className="text-xs font-bold">
+                        Extra / km (₹)
+                        <input
+                          type="number"
+                          min={0}
+                          value={draftPerKm}
+                          onChange={(e) => setDraftPerKm(e.target.value)}
+                          className={`${fieldStyle} mt-1 min-h-10 text-sm`}
+                        />
+                      </label>
+                      <button type="submit" disabled={orderBusy} className={`${secondary} min-h-10 px-3 text-xs`}>
+                        Save my rates
+                      </button>
+                    </div>
+                  </form>
+
+                  <section className="rounded-3xl border border-forest/10 bg-white p-5 sm:p-6">
+                    <div className="mb-4 flex items-center justify-between gap-2">
+                      <h2 className="font-editorial text-2xl font-semibold">
+                        Orders within {maxRangeKm} km ({availableDeliveries.length})
+                      </h2>
+                      <span className="rounded-full bg-leaf/20 px-3 py-1 text-xs font-extrabold text-forest">
+                        {online ? 'Accepting' : 'Offline'}
+                      </span>
+                    </div>
+                    {!online && (
+                      <p className="mb-3 rounded-xl bg-cream p-3 text-sm font-semibold">
+                        Switch Online in the top bar to claim any nearby order.
+                      </p>
+                    )}
+                    {availableDeliveries.length === 0 ? (
+                      <p className="text-sm text-forest/75">
+                        No open deliveries within {maxRangeKm} km right now. New customer orders
+                        will appear automatically.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-forest/15">
+                        {availableDeliveries.map((item) => {
+                          const effectiveTrip = Math.max(
+                            item.dropoffDistanceKm ?? 2.4,
+                            (item.totalTripKm ?? item.dropoffDistanceKm ?? 2.4) * 0.7,
+                          )
+                          const isLongDistance = effectiveTrip > adminFixedLimitKm
+                          const customVal = customExtras[item.id]
+                          const activeExtra =
+                            customVal !== undefined && customVal !== ''
+                              ? Math.max(0, Number(customVal) || 0)
+                              : (item.extraCharge ?? 0)
+                          const displayPayout =
+                            isLongDistance && customVal !== undefined && customVal !== ''
+                              ? (item.partnerPayout ?? 0) - (item.extraCharge ?? 0) + activeExtra
+                              : (item.partnerPayout ?? 0)
+                          return (
+                            <li key={item.id} className="space-y-2 py-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <strong className="text-base">
+                                  Order #{item.id} · {item.growerName}
+                                </strong>
+                                <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${isLongDistance ? 'bg-harvest text-forest' : 'bg-teal text-white'}`}>
+                                  {isLongDistance ? `> ${adminFixedLimitKm} km Extra · ` : 'Admin Fixed · '}
+                                  Payout {money(displayPayout)}
+                                </span>
+                              </div>
+                              <p className="text-sm wrap-anywhere">{item.items}</p>
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-forest/75">
+                                <span>Pickup: {item.partnerToPickupKm ?? item.pickupDistanceKm} km from you</span>
+                                <span>Drop-off trip: {item.dropoffDistanceKm} km</span>
+                                <span>{item.dropoffLabel}</span>
+                              </div>
+                              {isLongDistance && (
+                                <label className="mt-2 block rounded-xl bg-cream p-3 text-xs font-bold">
+                                  Fix your additional charge above {adminFixedLimitKm} km (₹)
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={customVal ?? String(item.extraCharge ?? 0)}
+                                    onChange={(e) =>
+                                      setCustomExtras((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                    }
+                                    className={`${fieldStyle} mt-1 min-h-10 text-sm`}
+                                  />
+                                </label>
+                              )}
+                              <button
+                                type="button"
+                                disabled={!online || orderBusy}
+                                onClick={() =>
+                                  onClaimDelivery(
+                                    item.id,
+                                    isLongDistance ? activeExtra : undefined,
+                                  )
+                                }
+                                className={`${primary} mt-2 w-full`}
+                              >
+                                Accept delivery · Earn {money(displayPayout)}
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                </div>
+                <div className="lg:col-span-6">
+                  <section className="overflow-hidden rounded-3xl border border-forest/10 bg-white">
+                    <LiveDeliveryMap
+                      partner={partnerPoint}
+                      radiusKm={maxRangeKm}
+                      pins={availableDeliveries
+                        .filter((o) => o.pickupPoint)
+                        .map((o) => ({
+                          id: String(o.id),
+                          label: `Order #${o.id} · ${o.growerName}`,
+                          sublabel: `${o.partnerToPickupKm ?? o.pickupDistanceKm} km away · Payout ${money(o.partnerPayout ?? 0)}`,
+                          point: o.pickupPoint!,
+                          kind: 'available' as const,
+                        }))}
+                      heightClass="h-[420px]"
+                    />
+                    <p className="p-4 text-xs font-semibold text-forest/75">
+                      Showing your live GPS and open pickups within a {maxRangeKm} km radius.
+                    </p>
+                  </section>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </main>
       {panel === 'profile' && (
         <Modal title={roles[access.role].name} onClose={close}>
           <RoleSwitcher access={access} />
+          <Link href="/admin-console" className={`${secondary} mb-3 w-full`}>
+            <Icon name="lock" size={17} />
+            Open Admin Panel
+          </Link>
           <button className={`${secondary} w-full`} onClick={access.signOut}>
             <Icon name="logout" size={18} />
             Sign out
           </button>
+        </Modal>
+      )}
+      {panel === 'sellerLocation' && (
+        <Modal title="Selling point location" onClose={close}>
+          <SellerLocationForm
+            profile={partnerProfile}
+            onSaved={(next) => {
+              onProfileUpdated(next)
+              close()
+            }}
+          />
         </Modal>
       )}
       {panel === 'produce' && (
@@ -279,6 +1091,9 @@ function PartnerDashboard({
           )}
           <ProduceForm
             listen={assistant.listen}
+            defaultGrower={partnerProfile?.businessName}
+            defaultPostcode={partnerProfile?.postcode}
+            defaultPoint={partnerProfile?.point}
             onAdd={(item) => {
               setItems((prev) => [item, ...prev])
               select(1)
@@ -292,11 +1107,403 @@ function PartnerDashboard({
   )
 }
 
-function OrderHistory({ orders }: { orders: Order[] }) {
+function SellerLocationForm({
+  profile,
+  onSaved,
+}: {
+  profile: PartnerProfile | null
+  onSaved: (next: PartnerProfile) => void
+}) {
+  const [point, setPoint] = useState<Point | undefined>(profile?.point)
+  const { locating, locate, geoNotice } = useDeviceLocation()
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (saving) return
+    const fd = new FormData(e.currentTarget)
+    setSaving(true)
+    setError('')
+    try {
+      const response = await fetch('/partner', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName: fd.get('businessName'),
+          locationAddress: fd.get('locationAddress'),
+          postcode: fd.get('postcode'),
+          phone: fd.get('phone'),
+          operatingHours: fd.get('operatingHours'),
+          point,
+          locationEnabled: Boolean(point),
+        }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error)
+      onSaved(body)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Couldn’t save selling point.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-4">
+      <label className="block text-sm font-bold">
+        Garden / Shop selling point name
+        <input
+          name="businessName"
+          required
+          maxLength={100}
+          defaultValue={profile?.businessName}
+          className={`${fieldStyle} mt-1.5`}
+        />
+      </label>
+      <label className="block text-sm font-bold">
+        Pickup address
+        <input
+          name="locationAddress"
+          required
+          maxLength={180}
+          defaultValue={profile?.locationAddress}
+          placeholder="Street, area, city"
+          className={`${fieldStyle} mt-1.5`}
+        />
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="text-sm font-bold">
+          Pickup PIN code
+          <input
+            name="postcode"
+            required
+            inputMode="numeric"
+            pattern="[1-9][0-9]{5}"
+            maxLength={6}
+            defaultValue={profile?.postcode}
+            className={`${fieldStyle} mt-1.5`}
+          />
+        </label>
+        <label className="text-sm font-bold">
+          Contact phone
+          <input
+            name="phone"
+            type="tel"
+            maxLength={15}
+            defaultValue={profile?.phone}
+            className={`${fieldStyle} mt-1.5`}
+          />
+        </label>
+      </div>
+      <label className="block text-sm font-bold">
+        Pickup &amp; Selling Hours
+        <input
+          name="operatingHours"
+          type="text"
+          maxLength={60}
+          defaultValue={profile?.operatingHours || '6:00 AM – 8:00 PM'}
+          placeholder="e.g. 6:30 AM – 8:00 PM"
+          className={`${fieldStyle} mt-1.5`}
+        />
+      </label>
+      <button
+        type="button"
+        disabled={locating}
+        onClick={() => locate(setPoint)}
+        className={`${secondary} w-full`}
+      >
+        <Icon name="navigate" size={16} />
+        {locating
+          ? 'Locating…'
+          : point
+            ? `GPS pinned (${point.lat}, ${point.lng}) — Refresh`
+            : 'Pin current GPS selling location'}
+      </button>
+      {geoNotice && <p className="text-xs text-harvest font-semibold">{geoNotice}</p>}
+      {point && (
+        <div className="overflow-hidden rounded-2xl border border-forest/15">
+          <LiveDeliveryMap pickup={point} heightClass="h-44" />
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-sm font-bold text-harvest">
+          {error}
+        </p>
+      )}
+      <button type="submit" disabled={saving} className={`${primary} w-full`}>
+        {saving ? 'Saving…' : 'Save selling point'}
+      </button>
+    </form>
+  )
+}
+
+function KycVaultPanel({
+  role,
+  profile,
+  onSaved,
+}: {
+  role: 'grower' | 'delivery'
+  profile: PartnerProfile | null
+  onSaved: (next: PartnerProfile) => void
+}) {
+  const [dob, setDob] = useState(profile?.dateOfBirth ?? '')
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (profile?.dateOfBirth) setDob(profile.dateOfBirth)
+  }, [profile?.dateOfBirth])
+
+  const age = dob ? calculateAge(dob) : null
+  const under18 = age !== null && age < 18
+
+  async function submitKyc(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (saving || under18) return
+    setSaving(true)
+    setNotice('')
+    setError('')
+    try {
+      const fd = new FormData(e.currentTarget)
+      const res = await fetch('/partner', { method: 'POST', body: fd })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error)
+      onSaved(body)
+      setNotice('KYC & verification documents saved and sent for Admin review.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Couldn’t save KYC documents.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-12">
+      <section className="space-y-4 rounded-3xl border border-forest/15 bg-white p-6 lg:col-span-5">
+        <span className="inline-flex items-center gap-2 rounded-full bg-teal/10 px-3 py-1 text-xs font-extrabold text-teal uppercase">
+          18+ Compliance &amp; Identity Vault
+        </span>
+        <h2 className="font-editorial text-3xl font-semibold">
+          {role === 'grower' ? 'Home Grower KYC' : 'Delivery Partner KYC & Licence'}
+        </h2>
+        <p className="text-sm text-forest/80">
+          To prevent underage work and keep neighbourhood deliveries safe, every partner on{' '}
+          <strong>zenvego.in</strong> must be <strong>18+</strong> and submit Aadhaar + Address Proof
+          {role === 'delivery' ? ' + a valid Driving Licence' : ''}.
+        </p>
+
+        <div className="space-y-2 rounded-2xl bg-cream p-4 text-sm">
+          <p>
+            Status:{' '}
+            <strong className="uppercase text-teal">{profile?.kycStatus ?? 'pending'}</strong>
+          </p>
+          <p>
+            Age Check:{' '}
+            <strong>
+              {profile?.age !== null && profile?.age !== undefined
+                ? `${profile.age} years (${profile.age >= 18 ? '18+ Verified' : 'Under 18'})`
+                : 'Not submitted'}
+            </strong>
+          </p>
+          <p>
+            Aadhaar:{' '}
+            <strong>{profile?.aadhaarMasked || 'Not submitted'}</strong>
+          </p>
+          <p>
+            Aadhaar Phone:{' '}
+            <strong>{profile?.aadhaarPhone || profile?.phone || '—'}</strong>
+          </p>
+          <p>
+            Address Proof:{' '}
+            <strong>{profile?.addressProofType || 'Not selected'}</strong>
+          </p>
+          {role === 'delivery' && (
+            <p>
+              Driving Licence:{' '}
+              <strong>
+                {profile?.drivingLicenceNumber
+                  ? `${profile.drivingLicenceNumber} (exp ${profile.drivingLicenceExpiry})`
+                  : 'Not submitted'}
+              </strong>
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3 pt-2 text-xs font-bold">
+            {profile?.aadhaarDocUrl && (
+              <a href={profile.aadhaarDocUrl} target="_blank" rel="noreferrer" className="text-teal underline">
+                View Aadhaar Doc ↗
+              </a>
+            )}
+            {profile?.addressProofDocUrl && (
+              <a href={profile.addressProofDocUrl} target="_blank" rel="noreferrer" className="text-teal underline">
+                View Address Doc ↗
+              </a>
+            )}
+            {profile?.drivingLicenceDocUrl && (
+              <a href={profile.drivingLicenceDocUrl} target="_blank" rel="noreferrer" className="text-teal underline">
+                View DL Doc ↗
+              </a>
+            )}
+          </div>
+          {profile?.kycNotes && (
+            <p className="pt-1 text-xs font-semibold text-forest/75">Admin note: {profile.kycNotes}</p>
+          )}
+        </div>
+      </section>
+
+      <form onSubmit={submitKyc} className="space-y-4 rounded-3xl border border-forest/15 bg-white p-6 lg:col-span-7">
+        <h3 className="font-editorial text-2xl font-semibold">Submit / Update Documents</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-bold">
+            Full legal name (as per Aadhaar)
+            <input name="name" required defaultValue={profile?.name} className={`${fieldStyle} mt-1.5`} />
+          </label>
+          <label className="text-sm font-bold">
+            Date of Birth (Must be 18+)
+            <input
+              name="dateOfBirth"
+              type="date"
+              required
+              value={dob}
+              onChange={(e) => setDob(e.target.value)}
+              className={`${fieldStyle} mt-1.5`}
+            />
+          </label>
+        </div>
+        {under18 && (
+          <p role="alert" className="rounded-xl bg-harvest/15 p-3 text-sm font-bold text-forest">
+            Under 18 detected (age {age}). Partners under 18 cannot operate on Zenvego.
+          </p>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-bold">
+            Aadhaar Number (12 digits){profile?.aadhaarMasked ? ` · Saved ${profile.aadhaarMasked}` : ''}
+            <input
+              name="aadhaarNumber"
+              inputMode="numeric"
+              maxLength={12}
+              required={!profile?.aadhaarMasked}
+              placeholder={profile?.aadhaarMasked ? 'Leave blank to keep existing' : '12-digit Aadhaar'}
+              className={`${fieldStyle} mt-1.5`}
+            />
+          </label>
+          <label className="text-sm font-bold">
+            Aadhaar-linked Mobile Number
+            <input
+              name="aadhaarPhone"
+              type="tel"
+              required
+              defaultValue={profile?.aadhaarPhone || profile?.phone}
+              className={`${fieldStyle} mt-1.5`}
+            />
+          </label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm font-bold sm:col-span-2">
+            Residential Address (as per proof)
+            <input
+              name="locationAddress"
+              required
+              defaultValue={profile?.locationAddress}
+              className={`${fieldStyle} mt-1.5`}
+            />
+          </label>
+          <label className="text-sm font-bold">
+            PIN Code
+            <input
+              name="postcode"
+              inputMode="numeric"
+              pattern="[1-9][0-9]{5}"
+              maxLength={6}
+              defaultValue={profile?.postcode}
+              className={`${fieldStyle} mt-1.5`}
+            />
+          </label>
+        </div>
+        <label className="block text-sm font-bold">
+          Address Proof Type
+          <select
+            name="addressProofType"
+            required
+            defaultValue={profile?.addressProofType || addressProofTypes[0]}
+            className={`${fieldStyle} mt-1.5`}
+          >
+            {addressProofTypes.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {role === 'delivery' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-bold">
+              Driving Licence Number
+              <input
+                name="drivingLicenceNumber"
+                required
+                defaultValue={profile?.drivingLicenceNumber}
+                placeholder="KA01-20200048291"
+                className={`${fieldStyle} mt-1.5 uppercase`}
+              />
+            </label>
+            <label className="text-sm font-bold">
+              Driving Licence Expiry Date
+              <input
+                name="drivingLicenceExpiry"
+                type="date"
+                required
+                defaultValue={profile?.drivingLicenceExpiry}
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-bold">
+            Upload Aadhaar Card (JPG/PNG/PDF)
+            <input name="aadhaarDoc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="mt-1.5 block w-full text-xs" />
+          </label>
+          <label className="text-sm font-bold">
+            Upload Address Proof (JPG/PNG/PDF)
+            <input name="addressProofDoc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="mt-1.5 block w-full text-xs" />
+          </label>
+        </div>
+        {role === 'delivery' && (
+          <label className="block text-sm font-bold">
+            Upload Driving Licence (JPG/PNG/PDF)
+            <input name="drivingLicenceDoc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="mt-1.5 block w-full text-xs" />
+          </label>
+        )}
+
+        {notice && <p role="status" className="rounded-xl bg-leaf/15 p-3 text-sm font-bold text-teal">{notice}</p>}
+        {error && <p role="alert" className="rounded-xl bg-harvest/15 p-3 text-sm font-bold text-forest">{error}</p>}
+        <button type="submit" disabled={saving || under18} className={`${primary} w-full`}>
+          {saving ? 'Uploading & Saving…' : 'Save & Submit KYC'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function OrderHistory({
+  orders,
+  busy = false,
+  showPayout = false,
+  onAction,
+}: {
+  orders: Order[]
+  busy?: boolean
+  showPayout?: boolean
+  onAction?: (orderId: number, status: OrderState) => void
+}) {
   return (
     <section className="min-w-0 rounded-3xl bg-white p-6">
-      <h2 className="mb-3 text-xl font-extrabold">Demo activity</h2>
-      {!orders.length && <p>No completed deliveries yet.</p>}
+      <h2 className="mb-3 text-xl font-extrabold">Order activity</h2>
+      {!orders.length && <p className="text-sm">No orders yet.</p>}
       {orders.map((item) => (
         <div
           key={item.id}
@@ -304,11 +1511,36 @@ function OrderHistory({ orders }: { orders: Order[] }) {
         >
           <div>
             <strong>
-              #{item.id} · {money(item.total)}
+              #{item.id} · {showPayout ? `Earned ${money(item.partnerPayout ?? 0)}` : money(item.total)}
             </strong>
             <p className="mt-1 wrap-anywhere">{item.items}</p>
+            {item.dropoffLabel && (
+              <p className="mt-1 text-xs text-forest/70">
+                {item.dropoffLabel} · {item.dropoffDistanceKm ?? 2.4} km
+              </p>
+            )}
           </div>
-          <strong>{item.status}</strong>
+          <div className="flex flex-wrap items-center gap-2">
+            <strong>{item.status}</strong>
+            {onAction && ['New order', 'Delayed'].includes(item.status) && (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() => onAction(item.id, 'Accepted')}
+                  className="rounded-full bg-teal px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  Accept
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => onAction(item.id, 'Rejected')}
+                  className="rounded-full border border-forest/25 px-3 py-1.5 text-xs font-bold"
+                >
+                  Reject
+                </button>
+              </>
+            )}
+          </div>
         </div>
       ))}
     </section>
@@ -317,14 +1549,18 @@ function OrderHistory({ orders }: { orders: Order[] }) {
 
 function DeliveryRun({
   order,
+  partnerPoint,
   online,
+  busy,
   assistant,
   update,
   mapFirst,
   toggle,
 }: {
   order: Order
+  partnerPoint: Point | null
   online: boolean
+  busy: boolean
   assistant: ReturnType<typeof useVoiceAssistant>
   update: (status: OrderState) => void
   mapFirst: boolean
@@ -334,31 +1570,36 @@ function DeliveryRun({
   const [checked, setChecked] = useState<string[]>([])
   const moving = order.status === 'Picked up'
   const canPickup = online && ['New order', 'Accepted', 'Delayed'].includes(order.status)
-  const finished = order.status === 'Delivered' || order.status === 'Rejected'
+  const finished = order.status === 'Delivered' || order.status === 'Rejected' || order.status === 'Cancelled'
   const eta = finished
     ? order.status
     : moving
-      ? '12 min'
+      ? `${order.etaMinutes ?? 12} min`
       : order.status === 'Delayed'
-        ? '35 min'
-        : '24 min'
+        ? `${order.etaMinutes ?? 35} min`
+        : `${order.etaMinutes ?? 24} min`
   const checks = ['Confirm order number', 'Check items and quantity', 'Secure the bags']
   return (
     <div className="grid items-start gap-5 lg:grid-cols-12">
       <div className={`space-y-5 lg:col-span-5 ${mapFirst ? 'max-lg:order-2' : ''}`}>
         <section className="rounded-3xl bg-white p-5 sm:p-7">
-          <p className="font-extrabold">
-            Demo order #{order.id} · {order.status}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-extrabold">
+              Order #{order.id} · {order.status}
+            </p>
+            <span className="rounded-full bg-leaf/25 px-3 py-1 text-xs font-extrabold text-forest">
+              Payout {money(order.partnerPayout ?? 0)}
+            </span>
+          </div>
           <p className="mt-2 text-sm wrap-anywhere">{order.items}</p>
-          <div className="mt-5 border-y border-forest/10 py-4 text-sm">
+          <div className="mt-5 space-y-3 border-y border-forest/10 py-4 text-sm">
             <p className="flex items-center gap-3">
               <Icon name="storefront" />
-              Example pickup · 0.8 km
+              {order.pickupLabel || order.growerName || 'Grower pickup'} · {order.partnerToPickupKm ?? order.pickupDistanceKm ?? 0.8} km from you
             </p>
-            <p className="mt-3 flex items-center gap-3">
+            <p className="flex items-center gap-3">
               <Icon name="pin" />
-              {order.area || 'Example drop-off · 2.4 km'}
+              {order.dropoffLabel || order.area || 'Customer drop-off'} · {order.dropoffDistanceKm ?? 2.4} km trip
             </p>
           </div>
           <button onClick={toggle} className={`${primary} mt-5 w-full`}>
@@ -423,7 +1664,7 @@ function DeliveryRun({
             {canPickup && (
               <button
                 className={`${secondary} mt-4 w-full`}
-                disabled={checked.length < checks.length}
+                disabled={checked.length < checks.length || busy}
                 onClick={() => {
                   assistant.cancel()
                   update('Picked up')
@@ -437,9 +1678,14 @@ function DeliveryRun({
       </div>
       <div className="space-y-5 lg:col-span-7">
         <section className="overflow-hidden rounded-3xl bg-white">
-          <RouteMap moving={moving} />
+          <RouteMap
+            moving={moving}
+            pickup={order.pickupPoint}
+            dropoff={order.dropoffPoint}
+            partner={partnerPoint}
+          />
           <p className="flex items-center justify-between gap-2 p-5 text-sm font-bold">
-            Demo arrival estimate<strong className="text-xl">{eta}</strong>
+            Estimated arrival<strong className="text-xl">{eta}</strong>
           </p>
         </section>
         {!finished && (
@@ -454,7 +1700,7 @@ function DeliveryRun({
               max={100}
               step={1}
               value={swipe}
-              disabled={!moving || !online}
+              disabled={!moving || !online || busy}
               onChange={(e) => {
                 const value = Number(e.target.value)
                 setSwipe(value)
@@ -481,13 +1727,19 @@ function ProduceForm({
   onAdd,
   listen,
   onClose,
+  defaultGrower,
+  defaultPostcode,
+  defaultPoint,
 }: {
   onAdd: (produce: MarketItem) => void
   listen: (next: (text: string) => void) => void
   onClose: () => void
+  defaultGrower?: string
+  defaultPostcode?: string
+  defaultPoint?: Point
 }) {
   const [name, setName] = useState('')
-  const [point, setPoint] = useState<Point>()
+  const [point, setPoint] = useState<Point | undefined>(defaultPoint)
   const { locating, locate, geoNotice } = useDeviceLocation()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -557,7 +1809,13 @@ function ProduceForm({
       </button>
       <label className="block text-sm font-bold">
         Garden or shop name
-        <input name="grower" required maxLength={80} className={inputStyle} />
+        <input
+          name="grower"
+          required
+          maxLength={80}
+          defaultValue={defaultGrower}
+          className={inputStyle}
+        />
       </label>
       <label className="block text-sm font-bold">
         Category
@@ -603,6 +1861,7 @@ function ProduceForm({
           maxLength={6}
           pattern="[1-9][0-9]{5}"
           required
+          defaultValue={defaultPostcode}
           className={inputStyle}
         />
       </label>
@@ -618,7 +1877,7 @@ function ProduceForm({
       <p role="status" className="text-sm">
         {geoNotice ||
           (point
-            ? 'Pickup area attached.'
+            ? `Pickup GPS attached (${point.lat}, ${point.lng}).`
             : 'Only an approximate pickup area is used for nearby search.')}
       </p>
       <label className="block text-sm font-bold">

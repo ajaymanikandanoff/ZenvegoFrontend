@@ -3,6 +3,8 @@
 import Image from 'next/image'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { Point } from '@/lib/local-market'
+import { LiveDeliveryMap } from './live-map'
 
 export const glyphs = {
   menu: <path d="M3 6h18M3 12h18M3 18h18" />,
@@ -273,97 +275,58 @@ export type OrderState =
   | 'Rejected'
   | 'Picked up'
   | 'Delivered'
-export type Order = { id: number; items: string; total: number; status: OrderState; area?: string }
+  | 'Cancelled'
+export type Order = {
+  id: number
+  items: string
+  total: number
+  deliveryFee?: number
+  extraCharge?: number
+  partnerPayout?: number
+  platformFee?: number
+  pricingMode?: 'admin_fixed' | 'partner_extra'
+  pricingSlabLabel?: string
+  status: OrderState
+  area?: string
+  growerName?: string
+  pickupLabel?: string
+  dropoffLabel?: string
+  etaMinutes?: number
+  pickupDistanceKm?: number
+  dropoffDistanceKm?: number
+  partnerToPickupKm?: number | null
+  totalTripKm?: number
+  pickupPoint?: Point | null
+  dropoffPoint?: Point | null
+  partnerPoint?: Point | null
+  trail?: Point[]
+  etaText?: string | null
+  partnerName?: string | null
+  partnerVehicle?: string | null
+}
 
-export function RouteMap({ moving }: { moving: boolean }) {
-  const streets = [
-    'M-20 65 230 56 441 75 721 58',
-    'M-10 153 135 167 306 130 455 146 720 116',
-    'M-10 226 186 208 323 222 490 199 720 224',
-    'M-20 312 129 293 330 304 460 315 720 286',
-    'M62 -20 83 100 58 220 75 360',
-    'M175 -20 184 83 158 166 206 260 188 360',
-    'M319 -20 283 72 302 135 307 240 327 360',
-    'M449 -20 421 73 439 147 408 250 424 360',
-    'M590 -20 561 74 568 140 530 235 563 360',
-    'M662 -20 640 98 656 202 630 360',
-    'M-20 118 148 223 267 346',
-    'M385 -20 492 107 548 191 700 275',
-  ]
+export function RouteMap({
+  moving,
+  pickup,
+  dropoff,
+  partner,
+  trail,
+}: {
+  moving: boolean
+  pickup?: Point | null
+  dropoff?: Point | null
+  partner?: Point | null
+  trail?: Point[]
+}) {
   return (
-    <div className="relative h-[310px] overflow-hidden bg-[#eef1e8] sm:h-[350px]">
-      <svg
-        aria-label="Illustrated example delivery route"
-        role="img"
-        viewBox="0 0 700 350"
-        preserveAspectRatio="xMidYMid slice"
-        className="h-full w-full"
-      >
-        <defs>
-          <pattern id="blocks" width="47" height="35" patternUnits="userSpaceOnUse">
-            <path fill="#005F56" fillOpacity=".035" d="M4 4h32v21H4z" />
-          </pattern>
-        </defs>
-        <rect width="700" height="350" fill="url(#blocks)" />
-        <path
-          d="m194 11 85-6-15 55-75-5Zm259 219 56-12 18 63-75 12ZM91 225l64-9 39 61-99 8Z"
-          fill="#76B82A"
-          opacity=".22"
-        />
-        {streets.map((d) => (
-          <path key={d} d={d} stroke="white" strokeWidth="9" fill="none" />
-        ))}
-        <path
-          d="M-20 269 115 244 227 254 367 185 495 167 720 183"
-          stroke="white"
-          strokeWidth="16"
-          fill="none"
-        />
-        <text x="205" y="46" fill="#0A3631" fontSize="14" fontWeight="700">
-          Pickup area
-        </text>
-        <text x="353" y="275" fill="#0A3631" fontSize="14" fontWeight="700">
-          Drop-off area
-        </text>
-        <path
-          d="M174 210 225 215 303 171 302 135 358 135 438 147 502 132"
-          fill="none"
-          stroke="white"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M174 210 225 215 303 171 302 135 358 135 438 147 502 132"
-          fill="none"
-          stroke="#1F8A4C"
-          strokeWidth="6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="174" cy="210" r="9" stroke="white" strokeWidth="3" fill="#005F56" />
-        <circle cx="502" cy="132" r="9" stroke="white" strokeWidth="3" fill="#005F56" />
-        <g
-          className={`[transform:translate(358px,135px)] ${moving ? 'motion-safe:animate-[scoot_6s_linear_infinite_alternate]' : ''}`}
-        >
-          <circle r="19" fill="#005F56" stroke="white" strokeWidth="3" />
-          <g
-            transform="translate(-12 -12)"
-            stroke="white"
-            strokeWidth="1.7"
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {glyphs.scooter}
-          </g>
-        </g>
-      </svg>
-      <span className="absolute top-4 left-4 flex items-center gap-2 rounded-full bg-white px-3 py-2 text-xs font-extrabold shadow">
-        <span className="size-2 rounded-full bg-leaf" />
-        {moving ? 'DEMO · IN TRANSIT' : 'DEMO ROUTE'}
-      </span>
-    </div>
+    <LiveDeliveryMap
+      moving={moving}
+      pickup={pickup ?? { lat: 12.9784, lng: 77.6408 }}
+      dropoff={dropoff ?? { lat: 12.9616, lng: 77.6284 }}
+      partner={partner ?? (moving ? { lat: 12.9712, lng: 77.6345 } : null)}
+      trail={trail}
+      heightClass="h-[320px] sm:h-[370px]"
+    />
   )
 }
 

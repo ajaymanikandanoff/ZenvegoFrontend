@@ -93,11 +93,17 @@ export function CustomerShop({
   orders,
   placeOrder,
   updateOrder,
+  refreshOrders,
+  orderBusy,
+  orderError,
 }: {
   access: PortalAccess
   orders: Order[]
-  placeOrder: (items: string, total: number, area?: string) => void
-  updateOrder: (status: OrderState) => void
+  placeOrder: (items: { id: string; qty: number }[], area: MarketLocation | null) => Promise<boolean>
+  updateOrder: (orderId: number, status: OrderState) => void
+  refreshOrders: () => void
+  orderBusy: boolean
+  orderError: string
 }) {
   const signedIn = access.allowed.includes(0)
   const [area, setArea] = useState<MarketLocation | null>(null)
@@ -157,10 +163,13 @@ export function CustomerShop({
   function adjust(item: MarketItem, amount: number) {
     setBasket((previous) => adjustBasket(previous, item, amount))
   }
-  function checkout(summary: string, total: number) {
-    placeOrder(summary, total, area?.label)
-    setBasket({})
-    navigate('tracking')
+  async function checkout(items: { id: string; qty: number }[]) {
+    const ok = await placeOrder(items, area)
+    if (ok) {
+      setBasket({})
+      stock.retry()
+      navigate('tracking')
+    }
   }
   const actions: ShopActions = {
     home: () => navigate('home'),
@@ -228,10 +237,13 @@ export function CustomerShop({
         {page === 'cart' && (
           <Cart
             basket={basket}
+            area={area}
             actions={actions}
             {...stock}
             adjust={adjust}
             checkout={checkout}
+            placing={orderBusy}
+            orderError={orderError}
             budget={budget}
             setBudget={setBudget}
             list={list.remaining}
@@ -240,7 +252,13 @@ export function CustomerShop({
           />
         )}
         {page === 'tracking' && (
-          <OrderTracking actions={actions} orders={orders} updateOrder={updateOrder} />
+          <OrderTracking
+            actions={actions}
+            orders={orders}
+            updateOrder={updateOrder}
+            refreshOrders={refreshOrders}
+            busy={orderBusy}
+          />
         )}
       </main>
       <ShopFooter actions={actions} />

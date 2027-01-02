@@ -5,6 +5,13 @@ dist/
 build/
 .cache/
 .env*
+!.env.example
+data/
+media/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
 next-env.d.ts
 *.tsbuildinfo
 *-debug.log*

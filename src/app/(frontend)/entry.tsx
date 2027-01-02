@@ -4,6 +4,9 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { SUPPORT_EMAIL, addressProofTypes, approximate, calculateAge, vehicleTypes } from '@/lib/local-market'
+import type { Point } from '@/lib/local-market'
+import { useDeviceLocation } from './customer-tools'
 import { Dashboard } from './dashboard'
 import { Brand, Icon, Modal, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
 
@@ -69,9 +72,6 @@ function readRoles(value: unknown): Portal[] {
 export function Entry({ portal }: { portal: Portal }) {
   const [language, setLanguage] = useState<Language>('en')
   const [signup, setSignup] = useState(false)
-  const [otpPreview, setOtpPreview] = useState(false)
-  const [signupEmail, setSignupEmail] = useState('')
-  const otpHeading = useRef<HTMLHeadingElement>(null)
   const [shown, setShown] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -79,9 +79,14 @@ export function Entry({ portal }: { portal: Portal }) {
   const [active, setActive] = useState<Portal>(portal)
   const [loginOpen, setLoginOpen] = useState(false)
   const [visit, setVisit] = useState(0)
+  const [signupPoint, setSignupPoint] = useState<Point>()
+  const [dobInput, setDobInput] = useState('')
+  const { locating, locate, geoNotice } = useDeviceLocation()
+  const dobAge = dobInput ? calculateAge(dobInput) : null
+  const under18 = dobAge !== null && dobAge < 18
   const check = useRef<AbortController | null>(null)
   const isCustomer = portal === 'customer'
-  const creating = isCustomer && signup
+  const creating = signup
   const [
     ,
     welcome,
@@ -93,10 +98,6 @@ export function Entry({ portal }: { portal: Portal }) {
     existingLabel,
     passwordHint,
   ] = languages[language]
-
-  useEffect(() => {
-    if (otpPreview) otpHeading.current?.focus()
-  }, [otpPreview])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -117,12 +118,6 @@ export function Entry({ portal }: { portal: Portal }) {
     event.preventDefault()
     if (pending) return
     const fields = new FormData(event.currentTarget)
-    if (creating && !otpPreview) {
-      setSignupEmail(String(fields.get('email')))
-      setOtpPreview(true)
-      setError('')
-      return
-    }
     check.current?.abort()
     setError('')
     setPending(true)
@@ -135,6 +130,24 @@ export function Entry({ portal }: { portal: Portal }) {
           role: portal,
           email: fields.get('email'),
           password: fields.get('password'),
+          ...(creating
+            ? {
+                name: fields.get('name'),
+                phone: fields.get('phone'),
+                businessName: fields.get('businessName'),
+                locationAddress: fields.get('locationAddress'),
+                postcode: fields.get('postcode'),
+                vehicleType: fields.get('vehicleType'),
+                vehicleNumber: fields.get('vehicleNumber'),
+                dateOfBirth: fields.get('dateOfBirth'),
+                aadhaarNumber: fields.get('aadhaarNumber'),
+                aadhaarPhone: fields.get('aadhaarPhone'),
+                addressProofType: fields.get('addressProofType'),
+                drivingLicenceNumber: fields.get('drivingLicenceNumber'),
+                drivingLicenceExpiry: fields.get('drivingLicenceExpiry'),
+                point: signupPoint ? approximate(signupPoint) : undefined,
+              }
+            : {}),
         }),
       })
       const result = await response.json()
@@ -197,6 +210,7 @@ export function Entry({ portal }: { portal: Portal }) {
       </select>
     </label>
   )
+
   const form = (
     <div lang={language}>
       {isCustomer && (
@@ -210,18 +224,258 @@ export function Entry({ portal }: { portal: Portal }) {
       )}
       <p className="mt-2 text-sm leading-relaxed">
         {creating
-          ? 'Create a customer account to shop from local growers.'
+          ? portal === 'customer'
+            ? 'Create a customer account to shop from local growers.'
+            : portal === 'grower'
+              ? 'Register your garden or home shop and share your pickup selling point.'
+              : 'Create a delivery partner account to accept nearby deliveries within 30 km.'
           : isCustomer
             ? 'Sign in to see local listings and save your shopping list.'
-            : 'Use the email registered with your partner account.'}
+            : `Sign in to your ${portals[portal].name.toLowerCase()} account on zenvego.in.`}
       </p>
       <form
-        key={String(creating)}
+        key={`${portal}-${String(creating)}`}
         aria-label={`${portals[portal].name} ${creating ? 'signup' : 'sign in'}`}
         onSubmit={submit}
         className="mt-5 space-y-3.5 sm:mt-6"
       >
-        <div hidden={creating && otpPreview} className="space-y-3.5">
+        {creating && (
+          <>
+            <label className="block text-sm font-bold">
+              Full name
+              <input
+                name="name"
+                type="text"
+                autoComplete="name"
+                required={!isCustomer}
+                maxLength={100}
+                placeholder="Your full name"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+            <label className="block text-sm font-bold">
+              Mobile number
+              <input
+                name="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                required={!isCustomer}
+                maxLength={15}
+                placeholder="+91 98765 43210"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+          </>
+        )}
+
+        {creating && (portal === 'grower' || portal === 'delivery') && (
+          <div className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4">
+            <p className="text-xs font-extrabold tracking-wider text-teal uppercase">
+              Mandatory 18+ KYC &amp; Identity Verification
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm font-bold">
+                Date of Birth (18+ only)
+                <input
+                  name="dateOfBirth"
+                  type="date"
+                  required
+                  value={dobInput}
+                  onChange={(e) => setDobInput(e.target.value)}
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+              <label className="text-sm font-bold">
+                Address Proof Type
+                <select name="addressProofType" required className={`${fieldStyle} mt-1.5`}>
+                  {addressProofTypes.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {under18 && (
+              <p role="alert" className="rounded-lg bg-harvest/15 p-2.5 text-xs font-bold text-forest">
+                Age {dobAge} detected: Partners under 18 cannot register on zenvego.in due to safety and legal compliance.
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm font-bold">
+                Aadhaar Number (12 digits)
+                <input
+                  name="aadhaarNumber"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{12}"
+                  required
+                  maxLength={12}
+                  placeholder="12-digit Aadhaar"
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+              <label className="text-sm font-bold">
+                Aadhaar-linked Mobile
+                <input
+                  name="aadhaarPhone"
+                  type="tel"
+                  inputMode="tel"
+                  required
+                  maxLength={15}
+                  placeholder="+91 98765 43210"
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {creating && portal === 'grower' && (
+          <>
+            <label className="block text-sm font-bold">
+              Garden / Selling point name
+              <input
+                name="businessName"
+                type="text"
+                required
+                maxLength={100}
+                placeholder="e.g. Meera's Terrace Garden"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+            <label className="block text-sm font-bold">
+              Residential &amp; Selling point address
+              <input
+                name="locationAddress"
+                type="text"
+                required
+                maxLength={180}
+                placeholder="House/Flat, Street, Area & City"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+            <label className="block text-sm font-bold">
+              Pickup PIN code
+              <input
+                name="postcode"
+                type="text"
+                inputMode="numeric"
+                pattern="[1-9][0-9]{5}"
+                required
+                maxLength={6}
+                placeholder="6-digit PIN"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                disabled={locating}
+                onClick={() => locate(setSignupPoint)}
+                className={`${light} w-full`}
+              >
+                <Icon name="pin" size={16} />
+                {locating
+                  ? 'Getting selling point GPS…'
+                  : signupPoint
+                    ? `Selling point GPS attached (${signupPoint.lat}, ${signupPoint.lng})`
+                    : 'Pin my selling point GPS location'}
+              </button>
+              {geoNotice && <p className="mt-1 text-xs text-forest/80">{geoNotice}</p>}
+            </div>
+          </>
+        )}
+
+        {creating && portal === 'delivery' && (
+          <>
+            <label className="block text-sm font-bold">
+              Residential address (as per Address Proof)
+              <input
+                name="locationAddress"
+                type="text"
+                required
+                maxLength={180}
+                placeholder="House/Flat, Street, Area & City"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm font-bold">
+                Driving Licence Number
+                <input
+                  name="drivingLicenceNumber"
+                  type="text"
+                  required
+                  maxLength={24}
+                  placeholder="KA01-20200048291"
+                  className={`${fieldStyle} mt-1.5 uppercase`}
+                />
+              </label>
+              <label className="text-sm font-bold">
+                Licence Expiry Date
+                <input
+                  name="drivingLicenceExpiry"
+                  type="date"
+                  required
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm font-bold">
+                Vehicle type
+                <select name="vehicleType" className={`${fieldStyle} mt-1.5`} defaultValue="E_BIKE">
+                  {vehicleTypes.map((v) => (
+                    <option key={v.value} value={v.value}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm font-bold">
+                Base PIN code
+                <input
+                  name="postcode"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[1-9][0-9]{5}"
+                  maxLength={6}
+                  placeholder="6-digit PIN"
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+            </div>
+            <label className="block text-sm font-bold">
+              Vehicle number (optional)
+              <input
+                name="vehicleNumber"
+                type="text"
+                maxLength={24}
+                placeholder="e.g. KA-01-EV-4021"
+                className={`${fieldStyle} mt-1.5`}
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                disabled={locating}
+                onClick={() => locate(setSignupPoint)}
+                className={`${light} w-full`}
+              >
+                <Icon name="navigate" size={16} />
+                {locating
+                  ? 'Locating…'
+                  : signupPoint
+                    ? `GPS Ready (${signupPoint.lat}, ${signupPoint.lng})`
+                    : 'Turn on my live GPS location (30 km range)'}
+              </button>
+              {geoNotice && <p className="mt-1 text-xs text-forest/80">{geoNotice}</p>}
+            </div>
+          </>
+        )}
+
         <label className="block text-sm font-bold">
           {emailLabel}
           <input
@@ -231,14 +485,9 @@ export function Entry({ portal }: { portal: Portal }) {
             required
             maxLength={254}
             placeholder="you@example.com"
-            className={`${fieldStyle} mt-2`}
+            className={`${fieldStyle} mt-1.5`}
           />
         </label>
-        {creating && <label className="block text-sm font-bold">
-          Mobile number (+91)
-          <input name="phone" type="tel" inputMode="tel" autoComplete="tel-national" required pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit mobile number" className={`${fieldStyle} mt-2`}/>
-          <span className="mt-1 block text-sm font-normal">Preview only. This number isn’t submitted; you can save a delivery number in your profile.</span>
-        </label>}
         <div>
           <label htmlFor="entry-password" className="text-sm font-bold">
             {passwordLabel}
@@ -272,21 +521,6 @@ export function Entry({ portal }: { portal: Portal }) {
             </p>
           )}
         </div>
-        </div>
-        {creating && otpPreview && (
-          <section aria-labelledby="otp-preview-title" className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4">
-            <h3 ref={otpHeading} tabIndex={-1} id="otp-preview-title" className="text-base font-extrabold text-teal">Step 2 of 2 · Email verification preview</h3>
-            <p className="text-sm wrap-anywhere">No code was sent to <strong>{signupEmail}</strong>. You can still create an account using the existing email and password flow, without verification.</p>
-            <label className="block text-sm font-bold">6-digit email code
-              <input className={`${fieldStyle} mt-1`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" disabled />
-            </label>
-            <button type="button" disabled={pending} className={linkStyle} onClick={() => {
-              const email = otpHeading.current?.closest('form')?.querySelector<HTMLInputElement>('input[name="email"]')
-              setOtpPreview(false)
-              requestAnimationFrame(() => email?.focus())
-            }}>Edit details</button>
-          </section>
-        )}
         {error && (
           <p
             role="alert"
@@ -295,39 +529,47 @@ export function Entry({ portal }: { portal: Portal }) {
             {error}
           </p>
         )}
-        <button type="submit" disabled={pending} className={`${solid} w-full`}>
-          {pending ? 'Please wait…' : creating ? (otpPreview ? 'Create account without verification' : 'Preview email verification') : signIn}
+        <button type="submit" disabled={pending || (creating && under18)} className={`${solid} w-full`}>
+          {pending ? 'Please wait…' : creating ? createLabel : signIn}
           <Icon name="arrow" size={18} />
         </button>
       </form>
-      {isCustomer && <div className="mt-4 space-y-1">
-        <button type="button" className={`${light} w-full border-forest/20 bg-white disabled:opacity-100`} disabled aria-describedby="google-unavailable">
-          <span aria-hidden="true" className="text-lg font-extrabold text-[#225ec2]">G</span> Continue with Google
+
+      <div className="mt-3">
+        <a
+          href={`/auth/google?role=${portal}`}
+          className={`${light} w-full border-forest/20 bg-white text-forest`}
+        >
+          <span aria-hidden="true" className="text-lg font-extrabold text-[#225ec2]">
+            G
+          </span>
+          Continue with Google
+        </a>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm">
+        <span>{creating ? existingLabel : newLabel}</span>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            setSignup(!signup)
+            setError('')
+            setShown(false)
+          }}
+          className={`${linkStyle} underline`}
+        >
+          {creating ? signIn : createLabel}
         </button>
-        <p id="google-unavailable" className="text-center text-sm">Google sign-in isn’t connected yet.</p>
-      </div>}
-      {isCustomer ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm">
-          <span>{creating ? existingLabel : newLabel}</span>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              setSignup(!signup)
-              setOtpPreview(false)
-              setError('')
-              setShown(false)
-            }}
-            className={`${linkStyle} underline`}
-          >
-            {creating ? signIn : createLabel}
-          </button>
-        </div>
-      ) : (
-        <p className="mt-3 text-sm leading-relaxed">
-          Need access? Contact the Zenvego team that onboarded you.
-        </p>
-      )}
+      </div>
+
+      <p className="mt-2 text-xs text-forest/70">
+        Support &amp; onboarding:{' '}
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="font-bold text-teal underline">
+          {SUPPORT_EMAIL}
+        </a>
+      </p>
+
       <div className="mt-4 flex flex-wrap gap-x-5 border-t border-forest/15 pt-3">
         {roleOrder
           .filter((key) => key !== portal)
@@ -338,6 +580,10 @@ export function Entry({ portal }: { portal: Portal }) {
               <Icon name="upRight" size={14} />
             </Link>
           ))}
+        <Link href="/admin-console" className={linkStyle}>
+          <Icon name="lock" size={15} />
+          Admin Console
+        </Link>
       </div>
     </div>
   )
@@ -364,8 +610,6 @@ export function Entry({ portal }: { portal: Portal }) {
           signOut={signOut}
           openLogin={(create) => {
             setSignup(!!create)
-            setOtpPreview(false)
-            setSignupEmail('')
             setShown(false)
             setError('')
             setLoginOpen(true)
@@ -394,7 +638,7 @@ export function Entry({ portal }: { portal: Portal }) {
       </header>
       <div className="relative isolate flex flex-1 flex-col justify-center border-t border-forest/10">
         <div className={`${shell} py-8 sm:py-12`}>
-          <section className="mx-auto max-w-[430px] md:mx-0 md:w-[45%]">
+          <section className="mx-auto max-w-[460px] md:mx-0 md:w-[48%]">
             <p className="mb-4 flex items-center gap-2 text-sm font-extrabold text-teal">
               <Icon name={portals[portal].icon} size={21} />
               {portals[portal].name}
@@ -403,15 +647,15 @@ export function Entry({ portal }: { portal: Portal }) {
               lang={language}
               className="font-editorial text-5xl leading-tight font-semibold tracking-[-.055em] sm:text-6xl"
             >
-              {signIn}
+              {creating ? createLabel : signIn}
             </h1>
             {form}
           </section>
         </div>
-        <div className="relative -z-10 aspect-[1.65] md:absolute md:inset-y-0 md:right-0 md:aspect-auto md:w-[53%]">
+        <div className="relative -z-10 aspect-[1.65] md:absolute md:inset-y-0 md:right-0 md:aspect-auto md:w-[50%]">
           <Image
             fill
-            sizes="(min-width: 768px) 53vw, 100vw"
+            sizes="(min-width: 768px) 50vw, 100vw"
             src="/market-garden.webp"
             alt=""
             preload

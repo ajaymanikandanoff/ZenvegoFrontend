@@ -1,34 +1,33 @@
 import type { Access, CollectionConfig } from 'payload'
 import { categories, listingUnits, validPostcode } from '@/lib/local-market'
+import { deleteGrowerListing, upsertMarketListing } from '@/lib/db/market-db'
 
-const ownInventory: Access = ({ req }) =>
-  req.user?.collection === 'users' && req.user.roles.includes('grower')
-    ? { owner: { equals: req.user.id } }
-    : false
+const managesListing: Access = ({ req }) => {
+  if (req.user?.collection === 'admins') return true
+  if (
+    req.user?.collection === 'users' &&
+    req.user.roles.includes('grower') &&
+    (req.context?.listingForm === true || req.context?.stockForm === true)
+  ) {
+    return { owner: { equals: req.user.id } }
+  }
+  return false
+}
 
 export const MarketListings: CollectionConfig = {
   slug: 'market-listings',
   admin: { useAsTitle: 'name', defaultColumns: ['name', 'category', 'postcode', 'stock'] },
   access: {
-    read: (args) => {
-      const { user, context } = args.req
-      if (user?.collection === 'admins') return true
-      if (context.marketRead === 'inventory') return ownInventory(args)
-      return context.marketRead === 'nearby' &&
-        user?.collection === 'users' &&
-        user.roles.includes('customer')
-        ? { stock: { greater_than: 0 } }
-        : false
-    },
+    read: ({ req }) =>
+      req.user?.collection === 'admins' ||
+      (req.user?.collection === 'users' && req.context?.marketRead === true),
     create: ({ req }) =>
       req.user?.collection === 'admins' ||
       (req.user?.collection === 'users' &&
         req.user.roles.includes('grower') &&
         req.context?.listingForm === true),
-    update: (args) =>
-      args.req.user?.collection === 'admins' ||
-      (args.req.context.stockForm === true && ownInventory(args)),
-    delete: ({ req }) => req.user?.collection === 'admins',
+    update: managesListing,
+    delete: managesListing,
   },
   hooks: {
     beforeValidate: [
@@ -40,44 +39,51 @@ export const MarketListings: CollectionConfig = {
         return data
       },
     ],
+    afterChange: [
+      async ({ doc }) => {
+        const ownerId = typeof doc.owner === 'object' && doc.owner ? String(doc.owner.id) : String(doc.owner)
+        const photoUrl =
+          typeof doc.photo === 'object' && doc.photo && doc.photo.url
+            ? String(doc.photo.url)
+            : typeof doc.imagePath === 'string'
+              ? doc.imagePath
+              : ''
+        await upsertMarketListing({
+          id: String(doc.id),
+          ownerId,
+          name: String(doc.name),
+          grower: String(doc.grower),
+          category: doc.category,
+          unit: String(doc.unit),
+          price: Number(doc.price),
+          stock: Number(doc.stock),
+          postcode: String(doc.postcode),
+          latitude: Number(doc.latitude),
+          longitude: Number(doc.longitude),
+          image: photoUrl,
+          createdAt: doc.createdAt ? String(doc.createdAt) : undefined,
+        }).catch(() => {})
+      },
+    ],
+    afterDelete: [
+      async ({ doc }) => {
+        const ownerId = typeof doc.owner === 'object' && doc.owner ? String(doc.owner.id) : String(doc.owner)
+        await deleteGrowerListing(String(doc.id), ownerId).catch(() => {})
+      },
+    ],
   },
   fields: [
-    {
-      name: 'owner',
-      type: 'relationship',
-      relationTo: 'users',
-      required: true,
-      index: true,
-      access: {
-        create: ({ req }) =>
-          req.user?.collection === 'admins' ||
-          (req.user?.collection === 'users' && req.context?.listingForm === true),
-        update: ({ req }) => req.user?.collection === 'admins',
-      },
-    },
+    { name: 'owner', type: 'relationship', relationTo: 'users', required: true, index: true },
     { name: 'name', type: 'text', required: true, maxLength: 90 },
     { name: 'grower', type: 'text', required: true, maxLength: 80 },
-    {
-      name: 'category',
-      type: 'select',
-      options: categories.map(({ value, label }) => ({ value, label })),
-      required: true,
-      index: true,
-    },
+    { name: 'category', type: 'select', options: categories.map(({ value, label }) => ({ value, label })), required: true, index: true },
     { name: 'unit', type: 'select', options: [...listingUnits], required: true },
     { name: 'price', type: 'number', min: 1, max: 100000, required: true },
     { name: 'stock', type: 'number', min: 0, max: 10000, required: true },
-    {
-      name: 'postcode',
-      type: 'text',
-      required: true,
-      maxLength: 6,
-      index: true,
-      validate: (value: unknown) =>
-        (typeof value === 'string' && validPostcode(value)) || 'Enter a six-digit PIN code.',
-    },
+    { name: 'postcode', type: 'text', required: true, maxLength: 6, index: true, validate: (value: unknown) => (typeof value === 'string' && validPostcode(value)) || 'Enter a six-digit PIN code.' },
     { name: 'latitude', type: 'number', min: -90, max: 90, required: true, index: true },
     { name: 'longitude', type: 'number', min: -180, max: 180, required: true, index: true },
     { name: 'photo', type: 'upload', relationTo: 'media' },
+    { name: 'imagePath', type: 'text', admin: { readOnly: true } },
   ],
 }

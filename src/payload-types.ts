@@ -164,6 +164,7 @@ export interface Config {
     users: User;
     addresses: Address;
     'market-listings': MarketListing;
+    orders: Order;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -179,6 +180,7 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     addresses: AddressesSelect<false> | AddressesSelect<true>;
     'market-listings': MarketListingsSelect<false> | MarketListingsSelect<true>;
+    orders: OrdersSelect<false> | OrdersSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -186,11 +188,15 @@ export interface Config {
     'payload-llm-instructions': PayloadLlmInstructionsSelect<false> | PayloadLlmInstructionsSelect<true>;
   };
   db: {
-    defaultIDType: string;
+    defaultIDType: number;
   };
   fallbackLocale: ('false' | 'none' | 'null') | false | null | 'en' | 'en'[];
-  globals: {};
-  globalsSelect: {};
+  globals: {
+    'delivery-pricing': DeliveryPricing;
+  };
+  globalsSelect: {
+    'delivery-pricing': DeliveryPricingSelect<false> | DeliveryPricingSelect<true>;
+  };
   locale: 'en';
   widgets: {
     welcome: WelcomeWidget;
@@ -246,32 +252,56 @@ export interface UserAuthOperations {
  * via the `definition` "admins".
  */
 export interface Admin {
-  id: string;
-  figmaHandle?: string | null;
-  figmaImageUrl?: string | null;
-  userGroups?: string[] | null;
-  makePermission?: ('view' | 'edit') | null;
-  email?: string | null;
+  id: number;
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
+  email: string;
+  resetPasswordToken?: string | null;
+  resetPasswordExpiration?: string | null;
+  salt?: string | null;
+  hash?: string | null;
+  resetPasswordRequestedAt?: string | null;
+  loginAttempts?: number | null;
+  lockUntil?: string | null;
+  sessions?:
+    | {
+        id: string;
+        createdAt?: string | null;
+        expiresAt: string;
+        refreshCount?: number | null;
+        refreshedAt?: string | null;
+        label?: string | null;
+        type?: string | null;
+        metadata?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
+      }[]
+    | null;
+  password?: string | null;
   collection: 'admins';
 }
 /**
@@ -279,9 +309,32 @@ export interface Admin {
  * via the `definition` "users".
  */
 export interface User {
-  id: string;
+  id: number;
   name?: string | null;
   phone?: string | null;
+  businessName?: string | null;
+  vehicleType?: ('E_BIKE' | 'SCOOTER' | 'BICYCLE' | 'VAN') | null;
+  vehicleNumber?: string | null;
+  locationAddress?: string | null;
+  postcode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationEnabled?: boolean | null;
+  googleId?: string | null;
+  dateOfBirth?: string | null;
+  aadhaarNumber?: string | null;
+  aadhaarPhone?: string | null;
+  addressProofType?:
+    ('Aadhaar Card' | 'Electricity / Utility Bill' | 'Voter ID' | 'Ration Card' | 'Rental Agreement') | null;
+  drivingLicenceNumber?: string | null;
+  drivingLicenceExpiry?: string | null;
+  aadhaarDocUrl?: string | null;
+  addressProofDocUrl?: string | null;
+  drivingLicenceDocUrl?: string | null;
+  operatingHours?: string | null;
+  harvestNotes?: string | null;
+  kycStatus?: ('pending' | 'verified' | 'rejected') | null;
+  kycNotes?: string | null;
   shoppingList?:
     | {
         name?: string | null;
@@ -294,20 +347,20 @@ export interface User {
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -347,29 +400,27 @@ export interface User {
  * via the `definition` "media".
  */
 export interface Media {
-  id: string;
+  id: number;
   alt: string;
-  _h_folders?: (string | null) | Folder;
-  _h_tags?: (string | Tag)[] | null;
-  prefix?: string | null;
-  _objectKey?: string | null;
+  _h_folders?: (number | null) | Folder;
+  _h_tags?: (number | Tag)[] | null;
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -401,26 +452,26 @@ export interface Media {
  * via the `definition` "folders".
  */
 export interface Folder {
-  id: string;
-  _h_folders?: (string | null) | Folder;
+  id: number;
+  _h_folders?: (number | null) | Folder;
   name: string;
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -432,26 +483,26 @@ export interface Folder {
  * via the `definition` "tags".
  */
 export interface Tag {
-  id: string;
-  _h_tags?: (string | null) | Tag;
+  id: number;
+  _h_tags?: (number | null) | Tag;
   name: string;
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -463,8 +514,8 @@ export interface Tag {
  * via the `definition` "addresses".
  */
 export interface Address {
-  id: string;
-  owner: string | User;
+  id: number;
+  owner: number | User;
   label: 'Home' | 'Work' | 'Other';
   street: string;
   locality: string;
@@ -476,20 +527,20 @@ export interface Address {
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -499,8 +550,8 @@ export interface Address {
  * via the `definition` "market-listings".
  */
 export interface MarketListing {
-  id: string;
-  owner: string | User;
+  id: number;
+  owner: number | User;
   name: string;
   grower: string;
   category: 'vegetables' | 'fruits' | 'plants' | 'trees';
@@ -510,24 +561,79 @@ export interface MarketListing {
   postcode: string;
   latitude: number;
   longitude: number;
-  photo?: (string | null) | Media;
+  photo?: (number | null) | Media;
+  imagePath?: string | null;
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
+      } | null);
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "orders".
+ */
+export interface Order {
+  id: number;
+  orderNumber: number;
+  customer: number | User;
+  grower?: (number | null) | User;
+  deliveryPartner?: (number | null) | User;
+  status: 'New order' | 'Accepted' | 'Delayed' | 'Rejected' | 'Picked up' | 'Delivered' | 'Cancelled';
+  itemsSummary: string;
+  itemsJson:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  total: number;
+  deliveryFee?: number | null;
+  partnerPayout?: number | null;
+  platformFee?: number | null;
+  distanceKm?: number | null;
+  pricingSlab?: string | null;
+  postcode?: string | null;
+  pickupLabel?: string | null;
+  dropoffLabel?: string | null;
+  acceptedAt?: string | null;
+  pickedUpAt?: string | null;
+  deliveredAt?: string | null;
+  createdBy?:
+    | ({
+        relationTo: 'admins';
+        value: number | Admin;
+      } | null)
+    | ({
+        relationTo: 'users';
+        value: number | User;
+      } | null);
+  updatedBy?:
+    | ({
+        relationTo: 'admins';
+        value: number | Admin;
+      } | null)
+    | ({
+        relationTo: 'users';
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -537,7 +643,7 @@ export interface MarketListing {
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
-  id: string;
+  id: number;
   key: string;
   data:
     | {
@@ -554,45 +660,49 @@ export interface PayloadKv {
  * via the `definition` "payload-locked-documents".
  */
 export interface PayloadLockedDocument {
-  id: string;
+  id: number;
   document?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'media';
-        value: string | Media;
+        value: number | Media;
       } | null)
     | ({
         relationTo: 'folders';
-        value: string | Folder;
+        value: number | Folder;
       } | null)
     | ({
         relationTo: 'tags';
-        value: string | Tag;
+        value: number | Tag;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null)
     | ({
         relationTo: 'addresses';
-        value: string | Address;
+        value: number | Address;
       } | null)
     | ({
         relationTo: 'market-listings';
-        value: string | MarketListing;
+        value: number | MarketListing;
+      } | null)
+    | ({
+        relationTo: 'orders';
+        value: number | Order;
       } | null);
   globalSlug?: string | null;
   user:
     | {
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       }
     | {
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       };
   updatedAt: string;
   createdAt: string;
@@ -602,15 +712,15 @@ export interface PayloadLockedDocument {
  * via the `definition` "payload-preferences".
  */
 export interface PayloadPreference {
-  id: string;
+  id: number;
   user:
     | {
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       }
     | {
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       };
   key?: string | null;
   value?:
@@ -630,7 +740,7 @@ export interface PayloadPreference {
  * via the `definition` "payload-migrations".
  */
 export interface PayloadMigration {
-  id: string;
+  id: number;
   name?: string | null;
   batch?: number | null;
   updatedAt: string;
@@ -650,20 +760,20 @@ export interface PayloadLlmInstruction {
   createdBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedBy?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'users';
-        value: string | User;
+        value: number | User;
       } | null);
   updatedAt: string;
   createdAt: string;
@@ -673,15 +783,30 @@ export interface PayloadLlmInstruction {
  * via the `definition` "admins_select".
  */
 export interface AdminsSelect<T extends boolean = true> {
-  figmaHandle?: T;
-  figmaImageUrl?: T;
-  userGroups?: T;
-  makePermission?: T;
-  email?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  email?: T;
+  resetPasswordToken?: T;
+  resetPasswordExpiration?: T;
+  salt?: T;
+  hash?: T;
+  resetPasswordRequestedAt?: T;
+  loginAttempts?: T;
+  lockUntil?: T;
+  sessions?:
+    | T
+    | {
+        id?: T;
+        createdAt?: T;
+        expiresAt?: T;
+        refreshCount?: T;
+        refreshedAt?: T;
+        label?: T;
+        type?: T;
+        metadata?: T;
+      };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -691,8 +816,6 @@ export interface MediaSelect<T extends boolean = true> {
   alt?: T;
   _h_folders?: T;
   _h_tags?: T;
-  prefix?: T;
-  _objectKey?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -757,6 +880,28 @@ export interface TagsSelect<T extends boolean = true> {
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
   phone?: T;
+  businessName?: T;
+  vehicleType?: T;
+  vehicleNumber?: T;
+  locationAddress?: T;
+  postcode?: T;
+  latitude?: T;
+  longitude?: T;
+  locationEnabled?: T;
+  googleId?: T;
+  dateOfBirth?: T;
+  aadhaarNumber?: T;
+  aadhaarPhone?: T;
+  addressProofType?: T;
+  drivingLicenceNumber?: T;
+  drivingLicenceExpiry?: T;
+  aadhaarDocUrl?: T;
+  addressProofDocUrl?: T;
+  drivingLicenceDocUrl?: T;
+  operatingHours?: T;
+  harvestNotes?: T;
+  kycStatus?: T;
+  kycNotes?: T;
   shoppingList?:
     | T
     | {
@@ -826,6 +971,36 @@ export interface MarketListingsSelect<T extends boolean = true> {
   latitude?: T;
   longitude?: T;
   photo?: T;
+  imagePath?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "orders_select".
+ */
+export interface OrdersSelect<T extends boolean = true> {
+  orderNumber?: T;
+  customer?: T;
+  grower?: T;
+  deliveryPartner?: T;
+  status?: T;
+  itemsSummary?: T;
+  itemsJson?: T;
+  total?: T;
+  deliveryFee?: T;
+  partnerPayout?: T;
+  platformFee?: T;
+  distanceKm?: T;
+  pricingSlab?: T;
+  postcode?: T;
+  pickupLabel?: T;
+  dropoffLabel?: T;
+  acceptedAt?: T;
+  pickedUpAt?: T;
+  deliveredAt?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -889,6 +1064,78 @@ export interface PayloadLlmInstructionsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "delivery-pricing".
+ */
+export interface DeliveryPricing {
+  id: number;
+  adminFixedLimitKm: number;
+  maxRangeKm: number;
+  defaultExtraBaseAboveLimit: number;
+  defaultExtraPerKmAboveLimit: number;
+  minimumOrderFee: number;
+  defaultPartnerSharePct: number;
+  slabs?:
+    | {
+        label: string;
+        minKm: number;
+        maxKm: number;
+        baseFee: number;
+        perKmRate: number;
+        partnerSharePct: number;
+        id?: string | null;
+      }[]
+    | null;
+  createdBy?:
+    | ({
+        relationTo: 'admins';
+        value: number | Admin;
+      } | null)
+    | ({
+        relationTo: 'users';
+        value: number | User;
+      } | null);
+  updatedBy?:
+    | ({
+        relationTo: 'admins';
+        value: number | Admin;
+      } | null)
+    | ({
+        relationTo: 'users';
+        value: number | User;
+      } | null);
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "delivery-pricing_select".
+ */
+export interface DeliveryPricingSelect<T extends boolean = true> {
+  adminFixedLimitKm?: T;
+  maxRangeKm?: T;
+  defaultExtraBaseAboveLimit?: T;
+  defaultExtraPerKmAboveLimit?: T;
+  minimumOrderFee?: T;
+  defaultPartnerSharePct?: T;
+  slabs?:
+    | T
+    | {
+        label?: T;
+        minKm?: T;
+        maxKm?: T;
+        baseFee?: T;
+        perKmRate?: T;
+        partnerSharePct?: T;
+        id?: T;
+      };
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "welcome_widget".
  */
 export interface WelcomeWidget {
@@ -914,7 +1161,7 @@ export interface CollectionsWidget {
 export interface CollectionQueryWidget {
   data?: {
     title?: string | null;
-    relatedCollection: 'admins' | 'media' | 'folders' | 'tags' | 'users' | 'addresses' | 'market-listings';
+    relatedCollection: 'admins' | 'media' | 'folders' | 'tags' | 'users' | 'addresses' | 'market-listings' | 'orders';
     where?:
       | {
           [k: string]: unknown;
@@ -937,7 +1184,7 @@ export interface CollectionQueryWidget {
 export interface ActivityWidget {
   data?: {
     excludedCollections?:
-      ('admins' | 'media' | 'folders' | 'tags' | 'users' | 'addresses' | 'market-listings')[] | null;
+      ('admins' | 'media' | 'folders' | 'tags' | 'users' | 'addresses' | 'market-listings' | 'orders')[] | null;
   };
   width: 'small' | 'medium' | 'large' | 'x-large' | 'full';
 }

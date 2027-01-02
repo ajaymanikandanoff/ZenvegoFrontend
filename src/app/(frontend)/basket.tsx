@@ -1,7 +1,9 @@
 'use client'
 
 import Image from 'next/image'
-import type { MarketItem, ShoppingLine } from '@/lib/local-market'
+import { useEffect, useState } from 'react'
+import type { MarketItem, MarketLocation, ShoppingLine } from '@/lib/local-market'
+import { distanceKm } from '@/lib/local-market'
 import { marketTerm, money } from '@/lib/market-search'
 import type { Basket } from '@/lib/market-search'
 import { CategoryStamp } from './customer-tools'
@@ -73,7 +75,7 @@ function EmptyBasket({ actions, tracking = false }: { actions: ShopActions; trac
       </h2>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed">
         {tracking
-          ? 'Place a demo order from your cart to try tracking. No payment or delivery will be booked.'
+          ? 'Place an order from your cart to track pickup and delivery here.'
           : 'Shop nearby listings or plan your vegetables for the week.'}
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -94,12 +96,15 @@ function EmptyBasket({ actions, tracking = false }: { actions: ShopActions; trac
 export function Cart({
   basket,
   items,
+  area,
   loading,
   error,
   retry,
   actions,
   adjust,
   checkout,
+  placing = false,
+  orderError = '',
   budget,
   setBudget,
   list,
@@ -108,12 +113,15 @@ export function Cart({
 }: {
   basket: Basket
   items: MarketItem[]
+  area?: MarketLocation | null
   loading: boolean
   error: string
   retry: () => void
   actions: ShopActions
   adjust: (item: MarketItem, amount: number) => void
-  checkout: (summary: string, total: number) => void
+  checkout: (items: { id: string; qty: number }[]) => void
+  placing?: boolean
+  orderError?: string
   budget: string
   setBudget: (next: string) => void
   list: ShoppingLine[]
@@ -126,12 +134,47 @@ export function Cart({
     return { item: current ?? item, qty, available: current && current.stock >= qty }
   })
   const blocked = rows.some((row) => !row.available)
-  const total =
+  const subtotal =
     rows.reduce(
       (sum, { item, qty, available }) =>
         available ? sum + Math.round(item.price * 100) * qty : sum,
       0,
     ) / 100
+
+  const firstGeo = rows.find((r) => r.item.point)?.item.point
+  const estimatedKm =
+    area?.point && firstGeo
+      ? Math.max(0.5, Number(distanceKm(firstGeo, area.point).toFixed(1)))
+      : 2.4
+
+  const [deliveryQuote, setDeliveryQuote] = useState<{
+    deliveryFee: number
+    baseFeePart?: number
+    extraCharge?: number
+    pricingMode?: 'admin_fixed' | 'partner_extra'
+    slabLabel: string
+    distanceKm: number
+  } | null>(null)
+  const [adminLimitKm, setAdminLimitKm] = useState(15)
+
+  useEffect(() => {
+    if (rows.length === 0) return
+    let active = true
+    fetch(`/pricing?distanceKm=${estimatedKm}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active) return
+        if (data?.estimate) setDeliveryQuote(data.estimate)
+        if (typeof data?.adminFixedLimitKm === 'number') setAdminLimitKm(data.adminFixedLimitKm)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [estimatedKm, rows.length])
+
+  const deliveryFee = deliveryQuote?.deliveryFee ?? 20
+  const total = subtotal + (rows.length > 0 ? deliveryFee : 0)
   const difference = Number(budget) - total
   return (
     <div className={`${shell} min-h-[70svh] py-7 sm:py-12`}>
@@ -205,9 +248,30 @@ export function Cart({
           </div>
           <aside className="rounded-3xl border border-forest/10 bg-white p-5 sm:p-6">
             <h2 className="font-editorial text-2xl font-semibold tracking-tight">Order summary</h2>
-            <div className="my-5 flex items-center justify-between gap-2 border-y border-dashed border-forest/25 py-4 font-extrabold">
-              <span>{blocked ? 'Available items' : 'Total'}</span>
-              <span>{money(total)}</span>
+            <div className="my-5 space-y-2 border-y border-dashed border-forest/25 py-4 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span>Items subtotal</span>
+                <strong>{money(subtotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-forest/80">
+                <span>
+                  Delivery ({deliveryQuote?.distanceKm ?? estimatedKm} km)
+                </span>
+                <strong>{money(deliveryFee)}</strong>
+              </div>
+              {estimatedKm > adminLimitKm ? (
+                <p className="rounded-xl bg-harvest/12 p-2.5 text-xs font-semibold text-forest">
+                  Distance exceeds {adminLimitKm} km: extra long-distance charges apply and are finalized by the delivery partner.
+                </p>
+              ) : (
+                <p className="text-xs text-forest/70">
+                  Standard rate fixed by Zenvego (up to {adminLimitKm} km).
+                </p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1 text-base font-extrabold">
+                <span>{blocked ? 'Available total' : 'Total'}</span>
+                <span>{money(total)}</span>
+              </div>
             </div>
             <label className="text-sm font-bold">
               Spending target (₹)
@@ -250,18 +314,23 @@ export function Cart({
                 </p>
               )
             )}
+            {orderError && (
+              <p role="alert" className="mt-3 rounded-xl border-l-4 border-harvest bg-cream p-3 text-sm font-bold">
+                {orderError}
+              </p>
+            )}
             <button
-              disabled={loading || !!error || blocked}
+              disabled={loading || !!error || blocked || placing}
               className={`${solid} mt-6 w-full`}
               onClick={() =>
-                checkout(rows.map(({ item, qty }) => `${item.name} × ${qty}`).join(' · '), total)
+                checkout(rows.map(({ item, qty }) => ({ id: item.id, qty })))
               }
             >
-              Place demo order
+              {placing ? 'Placing order…' : 'Place order'}
               <Icon name="arrow" size={17} />
             </button>
             <p className="mt-3 text-center text-xs text-forest/75">
-              Demo only. No payment or delivery.
+              Fresh from local growers · Pay on delivery.
             </p>
           </aside>
         </div>
@@ -271,55 +340,139 @@ export function Cart({
   )
 }
 
-const nextDemoStep: Partial<Record<OrderState, OrderState>> = {
-  'New order': 'Accepted',
-  Delayed: 'Accepted',
-  Accepted: 'Picked up',
-  'Picked up': 'Delivered',
+const trackingStages = ['Order placed', 'Grower confirmed', 'Out for delivery', 'Delivered'] as const
+
+function currentStageIndex(status: OrderState): number {
+  if (status === 'Delivered') return 3
+  if (status === 'Picked up') return 2
+  if (status === 'Accepted' || status === 'Delayed') return 1
+  if (status === 'Cancelled' || status === 'Rejected') return -1
+  return 0
 }
 
 export function OrderTracking({
   actions,
   orders,
   updateOrder,
+  refreshOrders,
+  busy = false,
 }: {
   actions: ShopActions
   orders: Order[]
-  updateOrder: (status: OrderState) => void
+  updateOrder: (orderId: number, status: OrderState) => void
+  refreshOrders?: () => void
+  busy?: boolean
 }) {
   const [current, ...previous] = orders
-  const next = current && nextDemoStep[current.status]
+  const isActive =
+    Boolean(current) && !['Delivered', 'Cancelled', 'Rejected'].includes(current.status)
+
+  useEffect(() => {
+    if (!refreshOrders || !isActive) return
+    const timer = window.setInterval(() => refreshOrders(), 6000)
+    return () => window.clearInterval(timer)
+  }, [refreshOrders, isActive])
+
+  const activeStage = current ? currentStageIndex(current.status) : -1
+
   return (
     <div className={`${shell} min-h-[70svh] py-7 sm:py-12`}>
-      <h1 className="mb-6 font-editorial text-4xl font-semibold tracking-[-.05em] sm:text-5xl">
-        Order tracking
-      </h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-editorial text-4xl font-semibold tracking-[-.05em] sm:text-5xl">
+          Order tracking
+        </h1>
+        {refreshOrders && (
+          <button type="button" onClick={refreshOrders} className={light}>
+            <Icon name="refresh" size={16} />
+            Refresh live route
+          </button>
+        )}
+      </div>
       {!current ? (
         <EmptyBasket tracking actions={actions} />
       ) : (
         <>
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
             <section className="overflow-hidden rounded-3xl border border-forest/10 bg-white">
-              <RouteMap moving={current.status === 'Picked up'} />
-              <p className="p-4 text-sm">Illustrated route for this demo order. Not live GPS.</p>
+              <RouteMap
+                moving={current.status === 'Picked up'}
+                pickup={current.pickupPoint}
+                dropoff={current.dropoffPoint}
+                partner={current.partnerPoint}
+                trail={current.trail}
+              />
+              <div className="border-t border-forest/10 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span>
+                    Estimated arrival:{' '}
+                    <strong>
+                      {current.status === 'Delivered'
+                        ? 'Delivered'
+                        : current.status === 'Rejected'
+                          ? 'Declined'
+                          : current.status === 'Cancelled'
+                            ? 'Cancelled'
+                            : current.etaText ||
+                              `${current.etaMinutes ?? (current.status === 'Picked up' ? 12 : current.status === 'Delayed' ? 35 : 24)} min`}
+                    </strong>
+                  </span>
+                  {current.growerName && (
+                    <span className="font-semibold text-teal">{current.growerName}</span>
+                  )}
+                </div>
+                {activeStage >= 0 && (
+                  <div className="mt-4 grid grid-cols-4 gap-2 text-center text-[11px] font-bold">
+                    {trackingStages.map((label, idx) => {
+                      const done = idx <= activeStage
+                      return (
+                        <div key={label} className="space-y-1.5">
+                          <div
+                            className={`h-1.5 rounded-full ${
+                              done ? 'bg-teal' : 'bg-forest/15'
+                            }`}
+                          />
+                          <span className={done ? 'text-forest' : 'text-forest/50'}>{label}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             </section>
             <aside className="rounded-3xl bg-white p-6">
               <div className="flex items-center justify-between gap-2 text-sm font-bold text-teal">
-                Demo order #{current.id}
-                <span>{money(current.total)}</span>
+                Order #{current.id}
+                <span>{money(current.total + (current.deliveryFee ?? 0))}</span>
               </div>
               <h2 aria-live="polite" className="mt-3 text-2xl font-extrabold tracking-tight">
                 {current.status}
               </h2>
               <p className="mt-3 text-sm leading-relaxed wrap-anywhere">{current.items}</p>
+              <div className="mt-3 space-y-1 text-xs text-forest/75">
+                <p>
+                  Items: {money(current.total)} · Delivery ({current.dropoffDistanceKm ?? 2.4} km):{' '}
+                  {money(current.deliveryFee ?? 0)}
+                </p>
+                {(current.extraCharge ?? 0) > 0 && (
+                  <p className="font-semibold text-harvest">
+                    Includes {money(current.extraCharge ?? 0)} partner-fixed extra charge (&gt; 15 km)
+                  </p>
+                )}
+                {current.partnerName && (
+                  <p className="font-semibold text-teal">Partner: {current.partnerName}</p>
+                )}
+              </div>
               <p className="mt-5 flex items-center gap-2 border-t border-forest/15 pt-4 text-sm font-bold wrap-anywhere">
                 <Icon name="pin" />
-                {current.area}
+                {current.dropoffLabel || current.area || 'Neighbourhood delivery'}
               </p>
-              {next ? (
-                <button className={`${light} mt-6 w-full`} onClick={() => updateOrder(next)}>
-                  Preview: {next}
-                  <Icon name="arrow" size={17} />
+              {current.status === 'New order' ? (
+                <button
+                  disabled={busy}
+                  className={`${light} mt-6 w-full`}
+                  onClick={() => updateOrder(current.id, 'Cancelled')}
+                >
+                  Cancel order
                 </button>
               ) : (
                 <button className={`${linkStyle} mt-5`} onClick={() => actions.market()}>
@@ -332,12 +485,12 @@ export function OrderTracking({
           {previous.length > 0 && (
             <section className="mt-8">
               <h2 className="mb-4 font-editorial text-2xl font-semibold tracking-tight">
-                Earlier this visit
+                Earlier orders
               </h2>
               {previous.map((order) => (
                 <details key={order.id} className="border-t border-forest/15 py-3">
                   <summary className="cursor-pointer py-2 text-sm font-bold">
-                    Demo order #{order.id} · {money(order.total)}
+                    Order #{order.id} · {order.status} · {money(order.total)}
                   </summary>
                   <p className="text-sm wrap-anywhere">{order.items}</p>
                 </details>
