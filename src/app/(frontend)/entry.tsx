@@ -4,11 +4,17 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { SUPPORT_EMAIL, addressProofTypes, approximate, calculateAge, vehicleTypes } from '@/lib/local-market'
+import {
+  SUPPORT_EMAIL,
+  addressProofTypes,
+  approximate,
+  calculateAge,
+  vehicleTypes,
+} from '@/lib/local-market'
 import type { Point } from '@/lib/local-market'
 import { useDeviceLocation } from './customer-tools'
 import { Dashboard } from './dashboard'
-import { Brand, Icon, Modal, fieldStyle, light, linkStyle, shell, solid } from './market-ui'
+import { Brand, Icon, Modal, fieldStyle, light, shell, solid } from './market-ui'
 
 const portals = {
   customer: { name: 'Customer', href: '/', icon: 'basket' },
@@ -25,7 +31,7 @@ const languages = {
     'Email address',
     'Password',
     'New to Zenvego?',
-    'Create an account',
+    'Create account',
     'Already have an account?',
     'Use at least 12 characters.',
   ],
@@ -93,9 +99,9 @@ export function Entry({ portal }: { portal: Portal }) {
     signIn,
     emailLabel,
     passwordLabel,
-    newLabel,
+    ,
     createLabel,
-    existingLabel,
+    ,
     passwordHint,
   ] = languages[language]
 
@@ -113,6 +119,12 @@ export function Entry({ portal }: { portal: Portal }) {
       .catch(() => {})
     return () => controller.abort()
   }, [portal])
+
+  function switchMode(create: boolean) {
+    setSignup(create)
+    setError('')
+    setShown(false)
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -200,7 +212,7 @@ export function Entry({ portal }: { portal: Portal }) {
       <select
         value={language}
         onChange={(event) => setLanguage(event.target.value as Language)}
-        className="min-h-10 bg-cream"
+        className="min-h-10 bg-transparent"
       >
         {(Object.keys(languages) as Language[]).map((code) => (
           <option lang={code} key={code} value={code}>
@@ -212,35 +224,62 @@ export function Entry({ portal }: { portal: Portal }) {
   )
 
   const form = (
-    <div lang={language}>
-      {isCustomer && (
-        <div className="-mt-3 flex flex-wrap items-center justify-between gap-x-2">
-          <span className="flex items-center gap-2 text-sm font-bold text-teal">
-            <Icon name="basket" size={19} />
-            Customer
-          </span>
-          {languagePicker}
-        </div>
+    <div lang={language} className="min-w-0 wrap-anywhere">
+      <div
+        role="group"
+        aria-label="Account options"
+        className="grid grid-cols-2 rounded-full bg-cream p-1"
+      >
+        {[signIn, createLabel].map((name, i) => (
+          <button
+            key={i}
+            type="button"
+            aria-pressed={signup === Boolean(i)}
+            disabled={pending}
+            onClick={() => switchMode(Boolean(i))}
+            className={`min-h-11 rounded-full px-2 py-2 text-[13px] font-bold transition-colors sm:text-sm ${
+              signup === Boolean(i) ? 'bg-forest text-cream shadow-sm' : 'text-teal hover:bg-teal/5'
+            }`}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-5 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 rounded-full bg-leaf/15 px-3 py-1.5 text-xs font-bold text-teal">
+          <Icon name={portals[portal].icon} size={16} />
+          {portals[portal].name}
+        </span>
+        {isCustomer && languagePicker}
+      </div>
+
+      {!isCustomer && (
+        <h1 className="mt-4 font-editorial text-[36px] leading-[1.06] font-semibold tracking-[-.045em] lg:text-[42px]">
+          {creating ? createLabel : welcome}
+        </h1>
       )}
-      <p className="mt-2 text-sm leading-relaxed">
+
+      <p className="mt-1.5 text-sm leading-relaxed text-forest/75">
         {creating
           ? portal === 'customer'
-            ? 'Create a customer account to shop from local growers.'
+            ? 'Shop fresh harvests directly from local growers.'
             : portal === 'grower'
               ? 'Register your garden or home shop and share your pickup selling point.'
-              : 'Create a delivery partner account to accept nearby deliveries within 30 km.'
+              : 'Create a 18+ KYC & DL verified delivery account for trips up to 50 km.'
           : isCustomer
             ? 'Sign in to see local listings and save your shopping list.'
             : `Sign in to your ${portals[portal].name.toLowerCase()} account on zenvego.in.`}
       </p>
+
       <form
         key={`${portal}-${String(creating)}`}
         aria-label={`${portals[portal].name} ${creating ? 'signup' : 'sign in'}`}
         onSubmit={submit}
-        className="mt-5 space-y-3.5 sm:mt-6"
+        className="mt-5 space-y-3.5"
       >
         {creating && (
-          <>
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm font-bold">
               Full name
               <input
@@ -249,7 +288,7 @@ export function Entry({ portal }: { portal: Portal }) {
                 autoComplete="name"
                 required={!isCustomer}
                 maxLength={100}
-                placeholder="Your full name"
+                placeholder="Full legal name"
                 className={`${fieldStyle} mt-1.5`}
               />
             </label>
@@ -266,15 +305,15 @@ export function Entry({ portal }: { portal: Portal }) {
                 className={`${fieldStyle} mt-1.5`}
               />
             </label>
-          </>
+          </div>
         )}
 
         {creating && (portal === 'grower' || portal === 'delivery') && (
-          <div className="space-y-3 rounded-2xl border border-teal/20 bg-white p-4">
+          <div className="space-y-3 rounded-2xl border border-teal/20 bg-cream/70 p-4">
             <p className="text-xs font-extrabold tracking-wider text-teal uppercase">
               Mandatory 18+ KYC &amp; Identity Verification
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-bold">
                 Date of Birth (18+ only)
                 <input
@@ -302,7 +341,7 @@ export function Entry({ portal }: { portal: Portal }) {
                 Age {dobAge} detected: Partners under 18 cannot register on zenvego.in due to safety and legal compliance.
               </p>
             )}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-bold">
                 Aadhaar Number (12 digits)
                 <input
@@ -333,7 +372,7 @@ export function Entry({ portal }: { portal: Portal }) {
         )}
 
         {creating && portal === 'grower' && (
-          <>
+          <div className="space-y-3 rounded-2xl border border-forest/12 bg-cream/50 p-4">
             <label className="block text-sm font-bold">
               Garden / Selling point name
               <input
@@ -356,40 +395,42 @@ export function Entry({ portal }: { portal: Portal }) {
                 className={`${fieldStyle} mt-1.5`}
               />
             </label>
-            <label className="block text-sm font-bold">
-              Pickup PIN code
-              <input
-                name="postcode"
-                type="text"
-                inputMode="numeric"
-                pattern="[1-9][0-9]{5}"
-                required
-                maxLength={6}
-                placeholder="6-digit PIN"
-                className={`${fieldStyle} mt-1.5`}
-              />
-            </label>
-            <div>
-              <button
-                type="button"
-                disabled={locating}
-                onClick={() => locate(setSignupPoint)}
-                className={`${light} w-full`}
-              >
-                <Icon name="pin" size={16} />
-                {locating
-                  ? 'Getting selling point GPS…'
-                  : signupPoint
-                    ? `Selling point GPS attached (${signupPoint.lat}, ${signupPoint.lng})`
-                    : 'Pin my selling point GPS location'}
-              </button>
-              {geoNotice && <p className="mt-1 text-xs text-forest/80">{geoNotice}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-bold">
+                Pickup PIN code
+                <input
+                  name="postcode"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[1-9][0-9]{5}"
+                  required
+                  maxLength={6}
+                  placeholder="6-digit PIN"
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => locate(setSignupPoint)}
+                  className={`${light} w-full`}
+                >
+                  <Icon name="pin" size={16} />
+                  {locating
+                    ? 'Locating…'
+                    : signupPoint
+                      ? `GPS (${signupPoint.lat}, ${signupPoint.lng})`
+                      : 'Pin pickup GPS'}
+                </button>
+              </div>
             </div>
-          </>
+            {geoNotice && <p className="text-xs text-forest/80">{geoNotice}</p>}
+          </div>
         )}
 
         {creating && portal === 'delivery' && (
-          <>
+          <div className="space-y-3 rounded-2xl border border-forest/12 bg-cream/50 p-4">
             <label className="block text-sm font-bold">
               Residential address (as per Address Proof)
               <input
@@ -401,7 +442,7 @@ export function Entry({ portal }: { portal: Portal }) {
                 className={`${fieldStyle} mt-1.5`}
               />
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-bold">
                 Driving Licence Number
                 <input
@@ -423,7 +464,7 @@ export function Entry({ portal }: { portal: Portal }) {
                 />
               </label>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-bold">
                 Vehicle type
                 <select name="vehicleType" className={`${fieldStyle} mt-1.5`} defaultValue="E_BIKE">
@@ -447,33 +488,35 @@ export function Entry({ portal }: { portal: Portal }) {
                 />
               </label>
             </div>
-            <label className="block text-sm font-bold">
-              Vehicle number (optional)
-              <input
-                name="vehicleNumber"
-                type="text"
-                maxLength={24}
-                placeholder="e.g. KA-01-EV-4021"
-                className={`${fieldStyle} mt-1.5`}
-              />
-            </label>
-            <div>
-              <button
-                type="button"
-                disabled={locating}
-                onClick={() => locate(setSignupPoint)}
-                className={`${light} w-full`}
-              >
-                <Icon name="navigate" size={16} />
-                {locating
-                  ? 'Locating…'
-                  : signupPoint
-                    ? `GPS Ready (${signupPoint.lat}, ${signupPoint.lng})`
-                    : 'Turn on my live GPS location (30 km range)'}
-              </button>
-              {geoNotice && <p className="mt-1 text-xs text-forest/80">{geoNotice}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-bold">
+                Vehicle number (optional)
+                <input
+                  name="vehicleNumber"
+                  type="text"
+                  maxLength={24}
+                  placeholder="KA-01-EV-4021"
+                  className={`${fieldStyle} mt-1.5`}
+                />
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => locate(setSignupPoint)}
+                  className={`${light} w-full`}
+                >
+                  <Icon name="navigate" size={16} />
+                  {locating
+                    ? 'Locating…'
+                    : signupPoint
+                      ? `GPS Ready`
+                      : 'Enable 30 km GPS'}
+                </button>
+              </div>
             </div>
-          </>
+            {geoNotice && <p className="text-xs text-forest/80">{geoNotice}</p>}
+          </div>
         )}
 
         <label className="block text-sm font-bold">
@@ -547,44 +590,33 @@ export function Entry({ portal }: { portal: Portal }) {
         </a>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm">
-        <span>{creating ? existingLabel : newLabel}</span>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            setSignup(!signup)
-            setError('')
-            setShown(false)
-          }}
-          className={`${linkStyle} underline`}
-        >
-          {creating ? signIn : createLabel}
-        </button>
-      </div>
-
-      <p className="mt-2 text-xs text-forest/70">
+      <p className="mt-3 text-center text-xs text-forest/70">
         Support &amp; onboarding:{' '}
         <a href={`mailto:${SUPPORT_EMAIL}`} className="font-bold text-teal underline">
           {SUPPORT_EMAIL}
         </a>
       </p>
 
-      <div className="mt-4 flex flex-wrap gap-x-5 border-t border-forest/15 pt-3">
-        {roleOrder
-          .filter((key) => key !== portal)
-          .map((key) => (
-            <Link key={key} href={portals[key].href} className={linkStyle}>
-              <Icon name={portals[key].icon} size={16} />
-              {portals[key].name}
-              <Icon name="upRight" size={14} />
+      <nav
+        aria-label="Portals"
+        className="mt-5 grid grid-cols-2 gap-x-2 border-t border-forest/12 pt-3 text-xs font-bold text-teal xl:flex xl:justify-between"
+      >
+        {[...roleOrder, 'admin' as const].map((key) => {
+          const item =
+            key === 'admin' ? { href: '/admin-console', name: 'Admin Console' } : portals[key]
+          return (
+            <Link
+              key={key}
+              href={item.href}
+              aria-current={key === portal ? 'page' : undefined}
+              className="flex min-h-10 items-center justify-center gap-1.5 hover:underline aria-current:text-forest"
+            >
+              {key === portal && <span className="size-1.5 shrink-0 rounded-full bg-harvest" />}
+              {item.name}
             </Link>
-          ))}
-        <Link href="/admin-console" className={linkStyle}>
-          <Icon name="lock" size={15} />
-          Admin Console
-        </Link>
-      </div>
+          )
+        })}
+      </nav>
     </div>
   )
 
@@ -609,9 +641,7 @@ export function Entry({ portal }: { portal: Portal }) {
           }}
           signOut={signOut}
           openLogin={(create) => {
-            setSignup(!!create)
-            setShown(false)
-            setError('')
+            switchMode(!!create)
             setLoginOpen(true)
           }}
         />
@@ -630,37 +660,66 @@ export function Entry({ portal }: { portal: Portal }) {
 
   return (
     <main className="flex min-h-svh flex-col bg-cream">
-      <header className={`${shell} flex min-h-[76px] items-center justify-between gap-3`}>
-        <Link href="/" aria-label="Zenvego home" className="flex min-h-11 items-center">
-          <Brand />
-        </Link>
-        {languagePicker}
+      <header className="border-b border-forest/10">
+        <div className={shell}>
+          <div className="mx-auto flex min-h-[76px] max-w-6xl flex-wrap items-center justify-between gap-2">
+            <Link href="/" aria-label="Zenvego home" className="flex min-h-11 items-center">
+              <Brand />
+            </Link>
+            {languagePicker}
+          </div>
+        </div>
       </header>
-      <div className="relative isolate flex flex-1 flex-col justify-center border-t border-forest/10">
-        <div className={`${shell} py-8 sm:py-12`}>
-          <section className="mx-auto max-w-[460px] md:mx-0 md:w-[48%]">
-            <p className="mb-4 flex items-center gap-2 text-sm font-extrabold text-teal">
-              <Icon name={portals[portal].icon} size={21} />
-              {portals[portal].name}
-            </p>
-            <h1
-              lang={language}
-              className="font-editorial text-5xl leading-tight font-semibold tracking-[-.055em] sm:text-6xl"
-            >
-              {creating ? createLabel : signIn}
-            </h1>
+
+      <div className={`${shell} my-auto py-6 sm:py-10`}>
+        <div className="mx-auto grid max-w-lg items-start gap-6 md:max-w-6xl md:grid-cols-2 lg:grid-cols-12 lg:gap-10 xl:gap-16">
+          <section className="min-w-0 rounded-[28px] border border-forest/12 bg-white p-6 shadow-sm sm:p-8 lg:col-span-6">
             {form}
           </section>
-        </div>
-        <div className="relative -z-10 aspect-[1.65] md:absolute md:inset-y-0 md:right-0 md:aspect-auto md:w-[50%]">
-          <Image
-            fill
-            sizes="(min-width: 768px) 50vw, 100vw"
-            src="/market-garden.webp"
-            alt=""
-            preload
-            className="object-cover object-right max-md:mask-t-from-90% md:mask-l-from-85% md:object-[87%_center]"
-          />
+
+          <aside className="min-w-0 overflow-hidden rounded-[28px] bg-forest text-cream shadow-lg md:flex md:flex-col lg:sticky lg:top-8 lg:col-span-6">
+            <div className="relative aspect-[4/3] w-full">
+              <Image
+                fill
+                sizes="(min-width: 1280px) 544px, (min-width: 768px) 45vw, 100vw"
+                src={portal === 'grower' ? '/market-garden.webp' : '/weekly-produce.webp'}
+                alt={portal === 'grower' ? 'Home grower holding fresh harvest basket' : 'Fresh local produce packed for neighbourhood delivery'}
+                preload
+                className="object-cover object-top"
+              />
+            </div>
+            <div className="p-6 lg:p-8">
+              <p className="flex items-center gap-2 text-xs font-bold tracking-[.14em] uppercase">
+                <Icon name="sprout" className="text-leaf" size={19} />
+                Zenvego partners
+              </p>
+              <h2 className="mt-4 font-editorial text-3xl leading-[1.08] font-semibold tracking-[-.035em] sm:text-4xl lg:text-[42px]">
+                {portal === 'grower' ? (
+                  <>
+                    Grow for your <em className="text-leaf">neighbours.</em>
+                  </>
+                ) : (
+                  <>
+                    Deliver fresh, <em className="text-leaf">close to home.</em>
+                  </>
+                )}
+              </h2>
+              <ul className="mt-6 grid grid-cols-3 gap-2 border-t border-cream/20 pt-5 text-xs leading-relaxed font-semibold lg:text-sm">
+                {(
+                  [
+                    ['lock', '18+ Verified Safety'],
+                    ['chart', 'Transparent Earnings'],
+                    ['navigate', 'India Street Tracking'],
+                  ] as const
+                ).map(([icon, text]) => (
+                  <li key={icon} className="flex flex-col items-center gap-2 text-center">
+                    <Icon name={icon} size={21} className="text-leaf" />
+                    <span className="max-w-28 text-balance">{text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
         </div>
       </div>
     </main>
